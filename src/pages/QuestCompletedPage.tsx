@@ -262,7 +262,7 @@ export default function QuestCompletedPage() {
     playLootBoxOpenSfx();
     setLootOpened(true);
     setLootParticles([
-      { id: Date.now() + 1, icon: '🪙', left: 22 },
+      { id: Date.now() + 1, icon: '💰', left: 22 },
       { id: Date.now() + 2, icon: '✨', left: 42 },
       { id: Date.now() + 3, icon: '⚔️', left: 62 },
       { id: Date.now() + 4, icon: '🏅', left: 80 },

@@ -439,9 +439,11 @@ export default function CharacterCreation() {
                   Tier {activeTier.tierNumber}
                 </span>
               </div>
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-2 text-center">
-                <span className="text-sm block">🪙</span>
-                <span className="text-[10px] font-black text-slate-800 block">
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-2 text-center">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] mx-auto">
+                  G
+                </span>
+                <span className="text-[10px] font-black text-slate-800 block mt-0.5">
                   {modularGearState.goldBalance}G
                 </span>
               </div>
@@ -561,9 +563,9 @@ export default function CharacterCreation() {
                       )}
                     </div>
 
-                    <div className="py-2 flex flex-col items-center text-center">
+                    <div className="py-1.5 flex flex-col items-center text-center">
                       <span className="text-3xl mb-1">{step.slotIcon}</span>
-                      <p className="text-xs font-black text-slate-900 line-clamp-1">
+                      <p className="text-xs font-black text-slate-900 line-clamp-2 leading-snug min-h-[2rem] flex items-center">
                         {step.itemName}
                       </p>
                       <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">

@@ -1,3 +1,5 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+
 const DB_NAME = 'runquest_custom_media_db';
 const STORE_NAME = 'character_media';
 const VIDEO_KEY = 'custom_character_video';
@@ -5,9 +7,66 @@ const LANDING_VIDEO_KEY = 'custom_landing_video';
 export const CUSTOM_VIDEO_FLAG_KEY = 'runquest-has-custom-video';
 export const CUSTOM_LANDING_VIDEO_FLAG_KEY = 'runquest-has-custom-landing-video';
 export const CUSTOM_VIDEO_MODE_KEY = 'runquest-display-mode'; // 'video' | 'image'
+const CLOUD_VIDEO_URL_KEY = 'runquest-cloud-video-url';
 
 let cachedVideoObjectUrl: string | null = null;
 let cachedLandingVideoObjectUrl: string | null = null;
+
+async function syncVideoToCloudStorage(file: File | Blob): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return;
+
+    const ext = file instanceof File && file.name.includes('.') ? file.name.split('.').pop() : 'mp4';
+    const path = `${session.user.id}/character-motion.${ext}`;
+    const { error } = await supabase.storage
+      .from('character-media')
+      .upload(path, file, { upsert: true });
+
+    if (!error) {
+      const { data } = supabase.storage.from('character-media').getPublicUrl(path);
+      if (data?.publicUrl && typeof window !== 'undefined') {
+        window.localStorage.setItem(CLOUD_VIDEO_URL_KEY, data.publicUrl);
+      }
+    }
+  } catch {
+    // Cloud bucket optional; local IndexedDB remains primary
+  }
+}
+
+async function loadCloudVideoUrl(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  const cachedCloud = window.localStorage.getItem(CLOUD_VIDEO_URL_KEY);
+  if (cachedCloud) return cachedCloud;
+
+  if (!isSupabaseConfigured || !supabase) return null;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return null;
+
+    const { data: files } = await supabase.storage
+      .from('character-media')
+      .list(session.user.id, { limit: 5 });
+    const match = files?.find((f) => f.name.startsWith('character-motion'));
+    if (!match) return null;
+
+    const { data } = supabase.storage
+      .from('character-media')
+      .getPublicUrl(`${session.user.id}/${match.name}`);
+    if (data?.publicUrl) {
+      window.localStorage.setItem(CLOUD_VIDEO_URL_KEY, data.publicUrl);
+      return data.publicUrl;
+    }
+  } catch {
+    // Ignore when storage bucket is not configured
+  }
+  return null;
+}
 
 function openMediaDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -73,6 +132,8 @@ export async function saveCustomCharacterVideo(file: File | Blob): Promise<strin
     window.dispatchEvent(new CustomEvent('runquest-avatar-updated'));
   }
 
+  void syncVideoToCloudStorage(file);
+
   return cachedVideoObjectUrl;
 }
 
@@ -80,28 +141,27 @@ export async function loadCustomCharacterVideoUrl(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
   const hasCharFlag = window.localStorage.getItem(CUSTOM_VIDEO_FLAG_KEY) === 'true';
   const hasLandingFlag = window.localStorage.getItem(CUSTOM_LANDING_VIDEO_FLAG_KEY) === 'true';
-  if (!hasCharFlag && !hasLandingFlag) return null;
 
   if (cachedVideoObjectUrl) {
     return cachedVideoObjectUrl;
   }
 
   try {
-    let blob = await getBlobFromStore(VIDEO_KEY);
-    if (!blob) {
-      blob = await getBlobFromStore(LANDING_VIDEO_KEY);
+    if (hasCharFlag || hasLandingFlag) {
+      let blob = await getBlobFromStore(VIDEO_KEY);
+      if (!blob) {
+        blob = await getBlobFromStore(LANDING_VIDEO_KEY);
+      }
+      if (blob) {
+        cachedVideoObjectUrl = URL.createObjectURL(blob);
+        return cachedVideoObjectUrl;
+      }
     }
-
-    if (!blob) {
-      window.localStorage.removeItem(CUSTOM_VIDEO_FLAG_KEY);
-      return null;
-    }
-
-    cachedVideoObjectUrl = URL.createObjectURL(blob);
-    return cachedVideoObjectUrl;
   } catch {
-    return null;
+    // Fall through to cloud fallback
   }
+
+  return loadCloudVideoUrl();
 }
 
 export async function clearCustomCharacterVideo(): Promise<void> {

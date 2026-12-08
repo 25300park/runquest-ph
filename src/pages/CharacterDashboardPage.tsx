@@ -380,8 +380,8 @@ export default function CharacterDashboardPage() {
           onClick={() => playTapSfx()}
           className="rounded-2xl bg-white border border-slate-200/80 p-3 shadow-sm flex items-center gap-2.5 active:scale-[0.98] transition-all"
         >
-          <div className="w-9 h-9 rounded-full bg-amber-100 border border-amber-300 flex items-center justify-center text-base shrink-0">
-            🪙
+          <div className="w-9 h-9 rounded-full bg-amber-400 border border-amber-500 text-slate-950 flex items-center justify-center text-sm font-black shrink-0 shadow-2xs">
+            G
           </div>
           <div className="min-w-0">
             <p className="text-sm font-black text-slate-900 tabular-nums truncate">

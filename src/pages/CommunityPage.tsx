@@ -12,6 +12,10 @@ import {
   type GuildRow,
 } from '../services/guildService';
 import { initialFeedItems, type ActivityFeedItem } from '../data/mockFeed';
+import { getLocalActivityHistory } from '../services/activityHistoryService';
+import { getExplorerOutfitTier } from '../services/aiCharacterService';
+import { getGameProgress, getRunnerName } from '../utils/gameProgress';
+import { calculateLevelFromXp } from '../utils/xp';
 import CrewTownPlaza from '../components/crew/CrewTownPlaza';
 
 type GuildWithMembers = GuildRow & {
@@ -69,7 +73,43 @@ const INITIAL_CREW_ROSTER = [
 
 export default function CommunityPage() {
   const [activeTab, setActiveTab] = useState<'plaza' | 'manage' | 'feed'>('plaza');
-  const [feedItems, setFeedItems] = useState<ActivityFeedItem[]>(initialFeedItems);
+  const myProgress = useMemo(() => getGameProgress(), []);
+  const crewWeeklyGoalKm = Number((42.5 + myProgress.totalDistanceKm).toFixed(1));
+  const [feedItems, setFeedItems] = useState<ActivityFeedItem[]>(() => {
+    const myHistory = getLocalActivityHistory();
+    const myName = getRunnerName();
+    const myLevel = calculateLevelFromXp(getGameProgress().totalXp);
+    const myAvatar =
+      (typeof window !== 'undefined' && window.localStorage.getItem('runquest-selected-avatar')) ||
+      getExplorerOutfitTier(myLevel).fallbackImage;
+
+    const myFeedRecords: ActivityFeedItem[] = myHistory.slice(0, 5).map((rec) => {
+      const normalizedArea: ActivityFeedItem['area'] = rec.areaName.includes('Makati')
+        ? 'Makati'
+        : rec.areaName.includes('MOA')
+          ? 'MOA'
+          : 'BGC';
+      return {
+        id: `my-run-${rec.id}`,
+        userId: 'me',
+        userName: `${myName} (나)`,
+        avatar: myAvatar,
+        title: rec.title,
+        area: normalizedArea,
+        distanceKm: rec.distanceKm,
+        paceMinKm: rec.paceFormatted.replace('/km', ''),
+        durationMinutes: Math.max(1, Math.round(rec.durationSeconds / 60)),
+        xpEarned: rec.xpEarned,
+        createdAt: new Date(rec.createdAt).toLocaleDateString('ko-KR'),
+        energyCount: 1,
+        potionCount: 1,
+        hasEnergized: false,
+        hasPotioned: false,
+      };
+    });
+
+    return [...myFeedRecords, ...initialFeedItems];
+  });
   const [floatingParticles, setFloatingParticles] = useState<
     { id: number; feedId: string; icon: string; x: number; y: number }[]
   >([]);
@@ -246,7 +286,7 @@ export default function CommunityPage() {
           </div>
           <div className="text-right">
             <span className="inline-block px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
-              🏃 주간 목표 60km 도전 중
+              🏃 주간 {crewWeeklyGoalKm} / 60 km
             </span>
             <p className="text-[10px] text-slate-300 font-bold mt-1">
               크루원 4명 로비 집결 중
@@ -454,7 +494,7 @@ export default function CommunityPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-slate-400">주간 합산 거리</p>
-                  <p className="text-xs font-black text-slate-900 mt-0.5">128.4 km</p>
+                  <p className="text-xs font-black text-slate-900 mt-0.5">{crewWeeklyGoalKm} km</p>
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-slate-400">크루원 수</p>
@@ -593,7 +633,7 @@ export default function CommunityPage() {
                   className="flex flex-col items-center shrink-0 group cursor-pointer active:scale-95 transition-all text-left"
                 >
                   <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-violet-600 shadow-md">
-                    <div className="w-13 h-13 rounded-full bg-white p-0.5 flex items-center justify-center">
+                    <div className="w-14 h-14 rounded-full bg-white p-0.5 flex items-center justify-center">
                       <div className="w-full h-full rounded-full bg-gradient-to-b from-sky-300 to-emerald-300 flex items-center justify-center overflow-hidden p-1 shadow-inner">
                         {runner.avatar.endsWith('.webm') ? (
                           <video

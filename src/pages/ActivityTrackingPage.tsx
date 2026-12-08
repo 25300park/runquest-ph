@@ -33,8 +33,17 @@ import {
 } from '../utils/backgroundKeepAlive';
 import { loadCustomCharacterVideoUrl } from '../utils/customMediaStorage';
 import { INITIAL_CREW_MATES } from '../services/crewPlazaService';
-import { getExplorerOutfitTier } from '../services/aiCharacterService';
-import { playHighFiveSfx, playTapSfx } from '../utils/gameAudio';
+import {
+  getExplorerOutfitTier,
+  getModularGearState,
+  saveModularGearState,
+} from '../services/aiCharacterService';
+import {
+  playCheerSfx,
+  playHighFiveSfx,
+  playLootBoxOpenSfx,
+  playTapSfx,
+} from '../utils/gameAudio';
 import { calculateLevelFromXp } from '../utils/xp';
 
 type RunNavigationState = {
@@ -210,6 +219,12 @@ export default function ActivityTrackingPage() {
   const [viewMode, setViewMode] = useState<'rpg-video' | 'full-map'>('rpg-video');
   const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null);
   const [crewPingMessage, setCrewPingMessage] = useState<string | null>(null);
+  const [runEncounter, setRunEncounter] = useState<{
+    icon: string;
+    title: string;
+    rewardText: string;
+  } | null>(null);
+  const lastEncounterBucketRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const runProgressSnapshot = useMemo(() => getGameProgress(), []);
@@ -255,6 +270,40 @@ export default function ActivityTrackingPage() {
       setVoiceCaption(msg);
     });
   }, []);
+
+  // 500m / 1km 실시간 RPG 인카운터 (보물상자 골드 & 페이스 부스트)
+  useEffect(() => {
+    if (activityState !== 'running' || distanceKm < 0.5) return;
+    const bucket = Math.floor(distanceKm * 2); // 0.5km 단위
+    if (bucket <= lastEncounterBucketRef.current) return;
+
+    lastEncounterBucketRef.current = bucket;
+    const isKmMilestone = bucket % 2 === 0;
+
+    if (isKmMilestone) {
+      playCheerSfx();
+      setRunEncounter({
+        icon: '⚡',
+        title: `${(bucket * 0.5).toFixed(1)} km 페이스 부스트!`,
+        rewardText: '+50 보너스 XP 적립',
+      });
+    } else {
+      playLootBoxOpenSfx();
+      const gearState = getModularGearState(myLevel);
+      saveModularGearState({
+        ...gearState,
+        goldBalance: gearState.goldBalance + 30,
+      });
+      setRunEncounter({
+        icon: '🎁',
+        title: `${(bucket * 0.5).toFixed(1)} km 보물상자 발견!`,
+        rewardText: '+30 Gold 즉시 획득',
+      });
+    }
+
+    const timer = window.setTimeout(() => setRunEncounter(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [activityState, distanceKm, myLevel]);
 
   // 1km 돌파 시 캐릭터 보이스 출력
   useEffect(() => {
@@ -849,6 +898,19 @@ export default function ActivityTrackingPage() {
       {crewPingMessage && (
         <div className="absolute top-28 left-4 right-36 z-40 rounded-2xl bg-slate-950/90 border border-emerald-400/60 px-3 py-2 text-[11px] font-black text-emerald-200 shadow-xl animate-rq-squash-pop">
           {crewPingMessage}
+        </div>
+      )}
+
+      {/* 500m / 1km 실시간 RPG 인카운터 배너 */}
+      {runEncounter && (
+        <div className="absolute top-32 left-4 right-36 z-40 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 p-3 text-white shadow-2xl border border-amber-200/70 animate-rq-squash-pop">
+          <div className="flex items-center gap-2.5">
+            <span className="text-2xl shrink-0">{runEncounter.icon}</span>
+            <div className="min-w-0">
+              <p className="text-xs font-black truncate">{runEncounter.title}</p>
+              <p className="text-[10px] font-bold text-amber-100">{runEncounter.rewardText}</p>
+            </div>
+          </div>
         </div>
       )}
 
