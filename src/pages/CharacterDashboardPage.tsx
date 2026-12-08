@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { getCharacterProfile, subscribeToCharacterUpdates } from '../services/characterService';
 import { subscribeToAvatarRealtime } from '../services/aiAvatarService';
 import type { CharacterProfile } from '../types/rpgCharacter';
@@ -22,6 +22,13 @@ import {
   getPreferredCharacterDisplayMode,
   loadCustomCharacterVideoUrl,
 } from '../utils/customMediaStorage';
+import {
+  isSoundMuted,
+  playCharacterPokeSfx,
+  playCountdownBeep,
+  playTapSfx,
+  setSoundMuted,
+} from '../utils/gameAudio';
 import WearableSyncModal from '../components/wearable/WearableSyncModal';
 
 function getCurrentWeekdays(): Array<{ day: string; date: number; fullDate: string; isToday: boolean }> {
@@ -53,6 +60,9 @@ function getCurrentWeekdays(): Array<{ day: string; date: number; fullDate: stri
 }
 
 export default function CharacterDashboardPage() {
+  const navigate = useNavigate();
+  const countdownTimersRef = useRef<number[]>([]);
+  const [countdownStep, setCountdownStep] = useState<3 | 2 | 1 | 'GO' | null>(null);
   const [profile, setProfile] = useState<CharacterProfile | null>(null);
   const [status, setStatus] = useState('');
   const [showGpxModal, setShowGpxModal] = useState(false);
@@ -67,6 +77,10 @@ export default function CharacterDashboardPage() {
   const [displayMode, setDisplayMode] = useState<'video' | 'image'>(() =>
     getPreferredCharacterDisplayMode()
   );
+  const [isMuted, setIsMuted] = useState(() => isSoundMuted());
+  const [pokeAnimKey, setPokeAnimKey] = useState(0);
+  const [pokeQuote, setPokeQuote] = useState<string | null>(null);
+  const [floatingSparks, setFloatingSparks] = useState<Array<{ id: number; icon: string; left: number }>>([]);
 
   const weekdays = useMemo(() => getCurrentWeekdays(), []);
 
@@ -171,8 +185,82 @@ export default function CharacterDashboardPage() {
   const equippedGrowthGears = getEquippedLevelGears(currentLevel);
   const nextLevelGear = LEVEL_EQUIPMENT_PROGRESSION.find((g) => g.level === currentLevel + 1);
 
+  function clearCountdownTimers() {
+    countdownTimersRef.current.forEach((id) => window.clearTimeout(id));
+    countdownTimersRef.current = [];
+  }
+
+  useEffect(() => {
+    return () => {
+      clearCountdownTimers();
+    };
+  }, []);
+
+  function handleStartQuestWithCountdown() {
+    clearCountdownTimers();
+    setCountdownStep(3);
+    playCountdownBeep(3);
+
+    countdownTimersRef.current.push(
+      window.setTimeout(() => {
+        setCountdownStep(2);
+        playCountdownBeep(2);
+      }, 650),
+      window.setTimeout(() => {
+        setCountdownStep(1);
+        playCountdownBeep(1);
+      }, 1300),
+      window.setTimeout(() => {
+        setCountdownStep('GO');
+        playCountdownBeep('GO');
+      }, 1950),
+      window.setTimeout(() => {
+        setCountdownStep(null);
+        navigate('/map');
+      }, 2550)
+    );
+  }
+
   return (
     <div className="min-h-full bg-slate-50 text-slate-900 font-sans pb-16 select-none relative">
+      {/* 0. 아케이드 3·2·1·QUEST START! 카운트다운 오버레이 */}
+      {countdownStep !== null && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in duration-150">
+          <p className="text-xs font-black uppercase tracking-[0.25em] text-emerald-400 mb-3">
+            Daily Quest Launching
+          </p>
+          <div
+            key={String(countdownStep)}
+            className="animate-rq-squash-pop flex flex-col items-center justify-center"
+          >
+            <span
+              className={`font-black tracking-tight drop-shadow-[0_0_32px_rgba(16,185,129,0.6)] ${
+                countdownStep === 'GO'
+                  ? 'text-4xl sm:text-5xl text-amber-300'
+                  : 'text-7xl sm:text-8xl text-white'
+              }`}
+            >
+              {countdownStep === 'GO' ? 'QUEST START! 🔥' : countdownStep}
+            </span>
+            <p className="mt-4 text-xs font-bold text-slate-300">
+              {countdownStep === 'GO'
+                ? `${runnerName} · ${outfitTier.outfitName} 출격!`
+                : 'GPS 탐험 지도를 준비하고 있습니다...'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              clearCountdownTimers();
+              setCountdownStep(null);
+              navigate('/map');
+            }}
+            className="mt-10 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 text-[11px] font-black border border-white/15 cursor-pointer"
+          >
+            바로 지도 이동 →
+          </button>
+        </div>
+      )}
       {/* 1. 상단 프로필 헤더 */}
       <header className="pt-4 px-5 flex items-center justify-between">
         <div>
@@ -198,8 +286,27 @@ export default function CharacterDashboardPage() {
 
         {/* 우측 랜딩 영상 확인 & 스마트워치 연동 & 랭킹 & 프로필 아바타 버튼 */}
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isMuted;
+              setSoundMuted(next);
+              setIsMuted(next);
+              if (!next) playTapSfx();
+            }}
+            className={`w-8 h-8 rounded-xl border flex items-center justify-center text-sm shadow-xs active:scale-95 transition-all cursor-pointer ${
+              isMuted
+                ? 'bg-slate-100 border-slate-200 text-slate-400'
+                : 'bg-violet-50 border-violet-200 text-violet-700'
+            }`}
+            title={isMuted ? '게임 효과음 켜기' : '게임 효과음 끄기'}
+          >
+            {isMuted ? '🔇' : '🔊'}
+          </button>
+
           <Link
             to="/"
+            onClick={() => playTapSfx()}
             className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-black shadow-xs active:scale-95 transition-all flex items-center gap-1"
             title="랜딩페이지 달리는 배경 영상 확인하기"
           >
@@ -250,18 +357,26 @@ export default function CharacterDashboardPage() {
         }}
       />
 
-      {/* 2. 주간 캘린더 스트립 (Mon ~ Sun) */}
+      {/* 2. 주간 캘린더 스트립 (Mon ~ Sun + 오늘 스트릭 불꽃) */}
       <section className="px-5 pt-4 pb-2">
         <div className="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 flex items-center justify-between gap-1">
           {weekdays.map((item) => (
             <div
               key={item.day}
-              className={`flex-1 py-2 rounded-xl flex flex-col items-center justify-center transition-all ${
+              className={`relative flex-1 py-2 rounded-xl flex flex-col items-center justify-center transition-all ${
                 item.isToday
                   ? 'bg-gradient-to-b from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-500/30 scale-105'
                   : 'text-slate-400 hover:bg-slate-50'
               }`}
             >
+              {item.isToday && (
+                <span
+                  className="absolute -top-2.5 -right-1 text-sm animate-rq-flame drop-shadow"
+                  title="오늘의 러닝 스트릭 불꽃!"
+                >
+                  🔥
+                </span>
+              )}
               <span className="text-[10px] font-bold uppercase">{item.day}</span>
               <span className={`text-xs font-black mt-0.5 ${item.isToday ? 'text-white' : 'text-slate-700'}`}>
                 {item.date}
@@ -271,11 +386,84 @@ export default function CharacterDashboardPage() {
         </div>
       </section>
 
-      {/* 3. 메인 RPG 카드 (핵심: 동화풍 맑은 자연 모험 배경 + 3D 캐릭터/비디오 피규어 + HUD + Start CTA) */}
+      {/* 3. 메인 RPG 카드 (오라 파티클 + 터치 바운스 + 효과음) */}
       <section className="px-5 py-2">
         <div className="bg-white rounded-3xl p-4 shadow-xl border border-slate-100 relative overflow-hidden flex flex-col gap-3">
-          {/* 캐릭터 애니메이션 RPG 탐험가 뷰포트 */}
-          <div className="relative w-full aspect-[9/16] max-h-[380px] rounded-2xl overflow-hidden bg-gradient-to-b from-sky-400 via-sky-200 to-emerald-400 shadow-inner flex flex-col justify-between p-4 border border-emerald-200/60">
+          {/* 캐릭터 애니메이션 RPG 탐험가 뷰포트 (클릭 시 튕기는 반응 & 말풍선) */}
+          <div
+            key={pokeAnimKey}
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              playCharacterPokeSfx();
+              setPokeAnimKey((k) => k + 1);
+              const quotes = [
+                '오늘도 가볍게 3km 달려볼까요? 🔥',
+                `${outfitTier.outfitName} 착용 완료! 출동 준비 끝! ✨`,
+                '한 걸음씩 달릴수록 더 강해져요! ⚡',
+                `목표 Lv.${Math.min(10, currentLevel + 1)}까지 힘내봐요! 🏅`,
+              ];
+              setPokeQuote(quotes[pokeAnimKey % quotes.length]);
+              const newSparks = [
+                { id: Date.now() + 1, icon: '✨', left: 26 },
+                { id: Date.now() + 2, icon: '⚡', left: 50 },
+                { id: Date.now() + 3, icon: '🔥', left: 74 },
+              ];
+              setFloatingSparks(newSparks);
+              setTimeout(() => {
+                setFloatingSparks([]);
+              }, 950);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                (e.currentTarget as HTMLDivElement).click();
+              }
+            }}
+            className={`relative w-full aspect-[9/16] max-h-[380px] rounded-2xl overflow-hidden bg-gradient-to-b from-sky-400 via-sky-200 to-emerald-400 shadow-inner flex flex-col justify-between p-4 border-2 cursor-pointer transition-all ${
+              currentLevel >= 8
+                ? 'border-amber-400/80 shadow-[0_0_25px_rgba(251,191,36,0.35)]'
+                : currentLevel >= 5
+                  ? 'border-cyan-400/70 shadow-[0_0_20px_rgba(34,211,238,0.28)]'
+                  : 'border-emerald-300/70'
+            } ${pokeAnimKey > 0 ? 'animate-rq-squash-pop' : ''}`}
+          >
+            {/* 레벨 티어 오라 빛 입자 (Floating Embers) */}
+            <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden">
+              <span className="absolute bottom-24 left-[18%] text-xs text-amber-200/85 animate-rq-ember">✦</span>
+              <span
+                className="absolute bottom-20 left-[48%] text-sm text-emerald-200/85 animate-rq-ember"
+                style={{ animationDelay: '0.8s' }}
+              >
+                ✧
+              </span>
+              <span
+                className="absolute bottom-28 left-[80%] text-xs text-sky-200/85 animate-rq-ember"
+                style={{ animationDelay: '1.5s' }}
+              >
+                ✦
+              </span>
+            </div>
+
+            {/* 터치 시 솟구치는 스파크 파티클 */}
+            {floatingSparks.map((spark) => (
+              <span
+                key={spark.id}
+                style={{ left: `${spark.left}%` }}
+                className="absolute top-1/2 z-30 text-2xl pointer-events-none animate-rq-float-up drop-shadow"
+              >
+                {spark.icon}
+              </span>
+            ))}
+
+            {/* 터치 반응 말풍선 */}
+            {pokeQuote && (
+              <div className="absolute top-14 left-4 right-4 z-30 flex justify-center pointer-events-none">
+                <span className="px-3 py-1.5 rounded-2xl bg-white/95 text-slate-900 text-[11px] font-black shadow-lg border border-emerald-200 animate-in zoom-in-95 duration-150">
+                  💬 {pokeQuote}
+                </span>
+              </div>
+            )}
             {customVideoUrl && displayMode === 'video' ? (
               <>
                 <video
@@ -393,14 +581,15 @@ export default function CharacterDashboardPage() {
             </div>
           </div>
 
-          {/* 카드 최하단 메인 액션 버튼 */}
-          <Link
-            to="/map"
-            className="w-full py-4 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-teal-500 text-white font-black text-sm tracking-wider uppercase shadow-xl shadow-violet-600/30 active:scale-[0.98] transition-all flex items-center justify-center gap-2 border border-white/20"
+          {/* 카드 최하단 메인 액션 버튼 (아케이드 3·2·1 카운트다운 출발) */}
+          <button
+            type="button"
+            onClick={handleStartQuestWithCountdown}
+            className="w-full py-4 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-teal-500 text-white font-black text-sm tracking-wider uppercase shadow-xl shadow-violet-600/30 active:scale-[0.98] transition-all flex items-center justify-center gap-2 border border-white/20 cursor-pointer"
           >
             <span className="text-lg">▶️</span>
             <span>Start Daily Quest</span>
-          </Link>
+          </button>
 
           {/* 서브 액션: 자유 러닝 및 활동 기록 보관소 */}
           <div className="flex gap-2">

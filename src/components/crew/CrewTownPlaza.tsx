@@ -18,6 +18,12 @@ import {
   loadCustomCharacterVideoUrl,
 } from '../../utils/customMediaStorage';
 import {
+  playCheerSfx,
+  playHighFiveSfx,
+  playReadySfx,
+  playTapSfx,
+} from '../../utils/gameAudio';
+import {
   getGameProgress,
   getRankTitleForLevel,
   getRunnerName,
@@ -103,6 +109,8 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
 
   const [extraPoolIndex, setExtraPoolIndex] = useState(0);
   const [chatIndex, setChatIndex] = useState(0);
+  const [impactShakeKey, setImpactShakeKey] = useState(0);
+  const [burstParticles, setBurstParticles] = useState<Array<{ id: number; icon: string; left: number }>>([]);
   const [statusNotice, setStatusNotice] = useState(
     '크루원들에게 가벼운 응원을 보내고 함께 러닝을 출발해 보세요.'
   );
@@ -192,11 +200,26 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
   const weeklyGoalKm = 60;
   const weeklyGoalPercent = Math.min(100, Math.round((weeklyCrewKm / weeklyGoalKm) * 100));
 
+  function spawnLobbyBurst(icons: string[]) {
+    setImpactShakeKey((k) => k + 1);
+    const items = icons.map((icon, idx) => ({
+      id: Date.now() + idx,
+      icon,
+      left: 18 + idx * 20,
+    }));
+    setBurstParticles(items);
+    setTimeout(() => {
+      setBurstParticles([]);
+    }, 950);
+  }
+
   function triggerLobbyAction(action: 'stretch' | 'highfive' | 'cheer' | 'ready') {
     const myMember = members.find((m) => m.isMe);
     if (!myMember) return;
 
     if (action === 'stretch') {
+      playCheerSfx();
+      spawnLobbyBurst(['🧘', '✨', '💨', '🌿']);
       setMembers((prev) =>
         prev.map((m) =>
           m.isMe
@@ -215,6 +238,8 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
     }
 
     if (action === 'highfive') {
+      playHighFiveSfx();
+      spawnLobbyBurst(['🙌', '⚡', '💥', '🌟']);
       setMembers((prev) =>
         prev.map((m) =>
           m.isMe
@@ -223,13 +248,6 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
         )
       );
       setStatusNotice('🙌 크루원들과 하이파이브를 나눴습니다!');
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          navigator.vibrate(40);
-        } catch {
-          /* ignore */
-        }
-      }
       channelRef.current?.broadcast({
         type: 'motion',
         memberId: myMember.id,
@@ -240,6 +258,8 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
     }
 
     if (action === 'cheer') {
+      playCheerSfx();
+      spawnLobbyBurst(['💬', '🔥', '❤️', '✨']);
       const nextMsg = CREW_QUICK_CHATS[chatIndex % CREW_QUICK_CHATS.length];
       setChatIndex((prev) => prev + 1);
       setMembers((prev) =>
@@ -262,6 +282,12 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
 
     // ready
     const nextReady = !myMember.isReady;
+    if (nextReady) {
+      playReadySfx();
+      spawnLobbyBurst(['🔥', '⚔️', '🏅', '⚡']);
+    } else {
+      playTapSfx();
+    }
     setMembers((prev) =>
       prev.map((m) =>
         m.isMe
@@ -306,9 +332,16 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
   }
 
   const displayedMembers = compact ? members.slice(0, 4) : members;
+  const isAllSquadReady = members.length > 0 && readyCount === members.length;
 
   return (
-    <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-md space-y-4">
+    <div
+      className={`rounded-3xl bg-white p-4 shadow-md space-y-4 transition-all duration-300 relative overflow-hidden ${
+        isAllSquadReady
+          ? 'border-2 border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.28)]'
+          : 'border border-slate-200'
+      }`}
+    >
       {/* 1. 깔끔한 크루 로비 헤더 (Strava Club + RPG 스타일) */}
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -357,8 +390,33 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
         </div>
       </div>
 
+      {/* 2.5 전원 준비 완료 시 출정 배너 */}
+      {isAllSquadReady && (
+        <div className="rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white px-3.5 py-2 flex items-center justify-between shadow-md animate-rq-squash-pop">
+          <span className="text-xs font-black flex items-center gap-1.5">
+            <span>⚔️</span>
+            <span>SQUAD READY! 전원 출발 준비 완료</span>
+          </span>
+          <span className="text-[10px] font-black bg-slate-950/30 px-2 py-0.5 rounded-full">
+            GO! 🔥
+          </span>
+        </div>
+      )}
+
       {/* 3. AI 캐릭터 일러스트/영상 중심 크루원 카드 그리드 (겹침 없음 · 화풍 100% 통일) */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div
+        key={impactShakeKey}
+        className={`relative grid grid-cols-2 gap-2.5 ${impactShakeKey > 0 ? 'animate-rq-shake' : ''}`}
+      >
+        {burstParticles.map((p) => (
+          <span
+            key={p.id}
+            style={{ left: `${p.left}%` }}
+            className="absolute top-1/3 z-30 text-2xl pointer-events-none animate-rq-float-up drop-shadow-md"
+          >
+            {p.icon}
+          </span>
+        ))}
         {displayedMembers.map((member) => {
           const motionInfo = MOTION_BADGE_MAP[member.motion] ?? MOTION_BADGE_MAP.idle;
           const showMyVideo = Boolean(member.isMe && customVideoUrl && displayMode === 'video');

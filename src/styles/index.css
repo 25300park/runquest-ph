@@ -19,3 +19,93 @@ body {
   min-height: 260px;
   width: 100%;
 }
+
+@keyframes rq-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.7);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.95);
+  }
+}
+
+@keyframes rq-ember-drift {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-70px) scale(1.15);
+  }
+}
+
+@keyframes rq-squash-pop {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.06, 0.94);
+  }
+  55% {
+    transform: scale(0.97, 1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rq-flame-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(-3deg);
+  }
+  50% {
+    transform: scale(1.14) rotate(3deg);
+  }
+}
+
+@keyframes rq-card-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateX(3px) rotate(0.8deg);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+.animate-rq-float-up {
+  animation: rq-float-up 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-rq-ember {
+  animation: rq-ember-drift 2.6s ease-in-out infinite;
+}
+
+.animate-rq-squash-pop {
+  animation: rq-squash-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-rq-flame {
+  animation: rq-flame-flicker 1.2s ease-in-out infinite;
+}
+
+.animate-rq-shake {
+  animation: rq-card-shake 0.35s ease-in-out;
+}

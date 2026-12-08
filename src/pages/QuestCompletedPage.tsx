@@ -22,6 +22,9 @@ import {
   type ProgressUpdate
 } from '../utils/gameProgress';
 import { difficultyXpValues } from '../utils/characterRpg';
+import { LEVEL_EQUIPMENT_PROGRESSION } from '../services/aiCharacterService';
+import { calculateLevelFromXp, getCurrentLevelBaseXp, getNextLevelXp } from '../utils/xp';
+import { playLevelUpFanfare, playLootBoxOpenSfx } from '../utils/gameAudio';
 
 function formatElapsedTime(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -189,24 +192,155 @@ export default function QuestCompletedPage() {
   }, [course, loopCount, summary]);
 
   const xpEarned = progressUpdate.reward.totalXp;
+  const goldReward = Math.max(50, Math.round(xpEarned * 0.4));
+
+  const [displayedXp, setDisplayedXp] = useState(0);
+  const [lootOpened, setLootOpened] = useState(false);
+  const [lootParticles, setLootParticles] = useState<Array<{ id: number; icon: string; left: number }>>([]);
+
+  const totalXpAfter = progressUpdate.progress.totalXp;
+  const effectiveLevel = calculateLevelFromXp(totalXpAfter);
+  const levelBaseXp = getCurrentLevelBaseXp(totalXpAfter);
+  const nextLevelXp = getNextLevelXp(totalXpAfter);
+  const levelProgressPercent =
+    nextLevelXp <= totalXpAfter
+      ? 100
+      : Math.round(((totalXpAfter - levelBaseXp) / (nextLevelXp - levelBaseXp)) * 100);
+  const unlockedGear =
+    LEVEL_EQUIPMENT_PROGRESSION.find((g) => g.level === effectiveLevel) ??
+    LEVEL_EQUIPMENT_PROGRESSION[0];
+
+  // Smooth XP counter rolling animation
+  useEffect(() => {
+    const target = Math.max(0, xpEarned);
+    if (target === 0) {
+      setDisplayedXp(0);
+      return;
+    }
+
+    let frameId = 0;
+    const durationMs = 1100;
+    const startTime = performance.now();
+
+    function tick(now: number) {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayedXp(Math.round(target * eased));
+      if (t < 1) {
+        frameId = requestAnimationFrame(tick);
+      }
+    }
+
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [xpEarned]);
+
+  useEffect(() => {
+    if (progressUpdate.didLevelUp) {
+      playLevelUpFanfare();
+    }
+  }, [progressUpdate.didLevelUp]);
+
+  function handleOpenLootBox() {
+    if (lootOpened) return;
+    playLootBoxOpenSfx();
+    setLootOpened(true);
+    setLootParticles([
+      { id: Date.now() + 1, icon: '🪙', left: 22 },
+      { id: Date.now() + 2, icon: '✨', left: 42 },
+      { id: Date.now() + 3, icon: '⚔️', left: 62 },
+      { id: Date.now() + 4, icon: '🏅', left: 80 },
+    ]);
+    setTimeout(() => setLootParticles([]), 1000);
+  }
 
   return (
-    <section className="min-h-full space-y-5 bg-[#111816] px-4 py-8 text-center text-stone-50">
-      <div className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-amber-200 bg-quest-teal text-3xl font-black shadow-[0_0_34px_rgba(20,184,166,0.45)]">
-        XP
+    <section className="min-h-full space-y-5 bg-[#111816] px-4 py-8 text-center text-stone-50 pb-24">
+      <div className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-amber-200 bg-quest-teal text-3xl font-black shadow-[0_0_34px_rgba(20,184,166,0.45)] animate-rq-squash-pop">
+        +{displayedXp}
       </div>
       <div>
         <p className="text-sm font-black uppercase text-amber-200">Quest completed</p>
         <h1 className="mt-2 text-3xl font-black text-stone-50">You cleared {courseName}.</h1>
-        <p className="mt-3 text-stone-300">
-          You earned {xpEarned} XP and increased {areaName} exploration.
+        <p className="mt-2 text-sm text-stone-300">
+          <strong className="text-amber-300">+{displayedXp} XP</strong> 획득 · {areaName} 탐험도 상승!
         </p>
       </div>
+
+      {/* 실시간 롤링 XP 게이지 */}
+      <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-4 text-left space-y-2">
+        <div className="flex items-center justify-between text-xs font-black">
+          <span className="text-amber-300">🏅 Level {effectiveLevel}</span>
+          <span className="text-stone-300 font-mono">{levelProgressPercent}%</span>
+        </div>
+        <div className="h-2.5 w-full rounded-full bg-stone-800 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 transition-all duration-1000 ease-out"
+            style={{ width: `${levelProgressPercent}%` }}
+          />
+        </div>
+      </div>
+
+      {/* 인터랙티브 보물상자 개봉 카드 */}
+      <div className="relative rounded-3xl border border-amber-400/40 bg-gradient-to-br from-stone-900 via-amber-950/30 to-stone-900 p-5 shadow-xl overflow-hidden">
+        {lootParticles.map((p) => (
+          <span
+            key={p.id}
+            style={{ left: `${p.left}%` }}
+            className="absolute top-1/2 z-20 text-2xl pointer-events-none animate-rq-float-up"
+          >
+            {p.icon}
+          </span>
+        ))}
+
+        {!lootOpened ? (
+          <button
+            type="button"
+            onClick={handleOpenLootBox}
+            className="w-full flex flex-col items-center justify-center gap-2 py-2 cursor-pointer group active:scale-95 transition-all"
+          >
+            <span className="text-5xl animate-bounce drop-shadow-[0_0_18px_rgba(251,191,36,0.5)]">
+              🎁
+            </span>
+            <span className="text-sm font-black text-amber-300">
+              퀘스트 보상 상자 도착!
+            </span>
+            <span className="px-4 py-1.5 rounded-full bg-amber-400 text-stone-950 text-xs font-black shadow-md group-hover:bg-amber-300">
+              터치해서 상자 열기 ✨
+            </span>
+          </button>
+        ) : (
+          <div className="space-y-3 animate-rq-squash-pop">
+            <div className="flex items-center justify-center gap-2 text-amber-300">
+              <span className="text-2xl">🎉</span>
+              <span className="text-sm font-black uppercase tracking-wider">보상 획득 완료!</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-stone-950/80 border border-stone-800 p-2.5">
+                <p className="text-[10px] font-bold text-stone-400">획득 XP</p>
+                <p className="text-sm font-black text-emerald-400 mt-0.5">+{xpEarned}</p>
+              </div>
+              <div className="rounded-xl bg-stone-950/80 border border-stone-800 p-2.5">
+                <p className="text-[10px] font-bold text-stone-400">러닝 골드</p>
+                <p className="text-sm font-black text-amber-300 mt-0.5">+{goldReward}G</p>
+              </div>
+              <div className="rounded-xl bg-stone-950/80 border border-stone-800 p-2.5">
+                <p className="text-[10px] font-bold text-stone-400">장비 티어</p>
+                <p className="text-xs font-black text-cyan-300 mt-0.5 truncate">
+                  {unlockedGear.slotIcon} {unlockedGear.itemName}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       {progressUpdate.didLevelUp && (
-        <div className="animate-pulse rounded-2xl border border-amber-200 bg-amber-300 px-4 py-3 text-stone-950 shadow-[0_0_34px_rgba(250,204,21,0.28)]">
-          <p className="text-xs font-black uppercase">Level up</p>
+        <div className="animate-rq-squash-pop rounded-2xl border border-amber-200 bg-amber-300 px-4 py-3 text-stone-950 shadow-[0_0_34px_rgba(250,204,21,0.28)]">
+          <p className="text-xs font-black uppercase">Level Up! 🎉</p>
           <p className="mt-1 text-xl font-black">
-            Level {progressUpdate.previousLevel} to {progressUpdate.currentLevel}
+            Level {progressUpdate.previousLevel} → {progressUpdate.currentLevel}
           </p>
         </div>
       )}
