@@ -256,7 +256,7 @@ export default function CommunityPage() {
 
         {/* 크루 한줄 공지 바 */}
         <div className="mt-3 rounded-2xl bg-slate-950/70 border border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-          <p className="text-[11px] text-amber-200 font-bold truncate">
+          <p className="text-[11px] text-amber-200 font-bold leading-snug">
             📢 {crewNotice}
           </p>
           <button

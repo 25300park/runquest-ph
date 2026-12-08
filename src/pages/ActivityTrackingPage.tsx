@@ -694,193 +694,168 @@ export default function ActivityTrackingPage() {
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/80 via-transparent to-slate-950/90" />
       </div>
 
-      {/* 2. 상단 오버레이: RPG 플레이어 스탯 HUD 바 (Step 1) */}
+      {/* 2. 상단 오버레이: 풀스크린 글래스 컨트롤 & 퀘스트 타이틀 */}
       <header className="absolute top-0 left-0 right-0 z-20 px-4 pt-4 pb-2">
-        <div className="max-w-lg mx-auto bg-slate-900/85 backdrop-blur-md border border-slate-700/70 rounded-2xl p-3 shadow-2xl shadow-black/70">
-          <div className="flex items-center justify-between gap-3">
-            {/* 레벨 & 프로필 뱃지 */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-indigo-600 border border-amber-300/40 shadow-inner font-black text-amber-100 text-xs">
-                Lv.12
-              </div>
-            </div>
+        <div className="max-w-lg mx-auto space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="w-9 h-9 rounded-full bg-slate-950/60 hover:bg-slate-950/80 backdrop-blur-md border border-white/20 text-white flex items-center justify-center text-sm transition-all cursor-pointer"
+              title="뒤로"
+            >
+              ←
+            </button>
 
-            {/* HP 및 EXP 게이지 */}
-            <div className="flex-1 flex flex-col gap-1.5 min-w-0">
-              {/* HP 바 */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black text-rose-400 uppercase">HP</span>
-                <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
-                  <div 
-                    className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all duration-300"
-                    style={{ width: `${Math.max(20, 100 - (distanceProgress * 50))}%` }}
-                  />
-                </div>
-                <span className="text-[9px] font-bold text-slate-300 tabular-nums">
-                  {Math.round(Math.max(20, 100 - (distanceProgress * 50)))}/100
-                </span>
-              </div>
+            <span className="px-3.5 py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md border border-white/20 text-[11px] font-black text-white">
+              Goal: {course.distanceKm.toFixed(1)} km · {loopCount}x
+            </span>
 
-              {/* EXP 게이지 (루트 달성률 기반) */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black text-amber-400 uppercase">EXP</span>
-                <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
-                  <div 
-                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
-                    style={{ width: `${Math.round(routeProgress * 100)}%` }}
-                  />
-                </div>
-                <span className="text-[9px] font-medium text-amber-300 tabular-nums">
-                  {Math.round(routeProgress * 100)}%
-                </span>
-              </div>
-            </div>
-
-            {/* 획득 보상 토큰/골드 */}
-            <div className="flex items-center gap-1 bg-slate-800/90 border border-amber-400/40 px-2.5 py-1 rounded-xl">
-              <span className="text-xs">🪙</span>
-              <span className="text-xs font-black text-yellow-300 tabular-nums">
-                +{xpEarned} <span className="text-[9px] font-medium text-slate-400">XP</span>
-              </span>
+            <div className="px-3 py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md border border-amber-300/40 text-[11px] font-black text-amber-300 tabular-nums">
+              +{xpEarned} XP
             </div>
           </div>
 
-          {/* 서브 퀘스트 정보 & 목표 체크포인트 & 루프 배수 선택 바 */}
-          <div className="mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between text-xs gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="px-1.5 py-0.5 rounded bg-teal-950 text-teal-400 font-black text-[9px] border border-teal-500/30 shrink-0">
-                QUEST
-              </span>
-              <span className="font-bold text-slate-200 truncate">{course.name}</span>
-              <span className="text-[10px] text-slate-400 font-medium shrink-0">
-                • 목표: <span className="text-amber-300 font-bold">{nextCheckpoint?.name ?? 'Finish'}</span>
-              </span>
+          <div className="flex items-end justify-between gap-2">
+            <div className="min-w-0 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/15 px-3 py-2">
+              <p className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
+                {course.areaName} • {nextCheckpoint?.name ?? 'Finish'}
+              </p>
+              <h1 className="text-lg font-black text-white truncate">
+                {course.name}
+              </h1>
             </div>
-            
-            {/* 루프 배수 조절 버튼 (탐험 대기 중일 때만 변경 가능) */}
-            <div className="flex items-center gap-1 shrink-0">
-              {[1, 2, 3].map((count) => (
-                <button
-                  key={count}
-                  type="button"
-                  onClick={() => setLoopCount(count)}
-                  disabled={activityState !== 'idle'}
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${
-                    loopCount === count
-                      ? 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/50'
-                      : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-                  } disabled:cursor-not-allowed disabled:opacity-60`}
-                >
-                  {count}x
-                </button>
-              ))}
-            </div>
+
+            {activityState === 'idle' && (
+              <div className="flex items-center gap-1 bg-slate-950/60 backdrop-blur-md p-1 rounded-full border border-white/15 shrink-0">
+                {[1, 2, 3].map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => setLoopCount(count)}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black transition-all cursor-pointer ${
+                      loopCount === count
+                        ? 'bg-white text-slate-950 shadow-sm'
+                        : 'text-white/70 hover:text-white'
+                    }`}
+                  >
+                    {count}x
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </header>
 
-      {/* 3. 중앙 캐릭터 영상 Placeholder 영역 (대기 중에만 표시하여 러닝 중 지도 시야 확보) */}
-      {activityState === 'idle' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-52 top-28 z-10 flex items-center justify-center">
-          <div className="relative">
-            {/* 캐릭터 아우라 효과 */}
-            <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 w-32 h-8 bg-teal-500/20 rounded-full blur-xl animate-pulse" />
-            
-            {/* 캐릭터 Video/Canvas 컨테이너 Placeholder */}
-            <div className="relative w-44 h-52 rounded-3xl border border-teal-400/30 bg-slate-900/60 backdrop-blur-sm flex flex-col items-center justify-center p-3 text-center shadow-2xl overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent" />
-              
-              <div className="relative z-10 flex flex-col items-center gap-2">
-                <div className="w-16 h-16 rounded-2xl bg-teal-950/80 border border-teal-400/40 flex items-center justify-center text-2xl shadow-lg">
-                  🛡️
-                </div>
-                <p className="text-xs font-bold text-teal-200">
-                  모험 준비 완료
-                </p>
-                <span className="text-[9px] text-slate-400">
-                  [캐릭터 Video/3D Canvas]
+      {/* 4. 하단 글래스 지표 2종 + 화이트 풀버튼 */}
+      <footer className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-6 pt-2">
+        <div className="max-w-lg mx-auto flex flex-col gap-3">
+          {/* GPS 상태 미니 칩 */}
+          <div className="flex items-center justify-between text-[11px] px-1 text-white/80">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/60 backdrop-blur-md border border-white/15">
+              <span className={`w-2 h-2 rounded-full ${isTracking ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+              <span>{gpsStatus}</span>
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-slate-950/60 backdrop-blur-md border border-white/15 font-mono font-bold">
+              {Math.round(routeProgress * 100)}% 완료
+            </span>
+          </div>
+
+          {/* NRC 스타일 반투명 글래스 지표 2카드 */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl bg-slate-950/70 backdrop-blur-md border border-white/15 p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold text-white/75">
+                <span>⏱️ Time &amp; Pace</span>
+              </div>
+              <div className="relative h-2 w-full rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-white transition-all duration-300"
+                  style={{ width: `${Math.max(10, Math.round(routeProgress * 100))}%` }}
+                />
+              </div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-xl font-black text-white tabular-nums">
+                  {formatElapsedTime(elapsedSeconds)}
+                </span>
+                <span className="text-xs font-bold text-emerald-300 tabular-nums">
+                  {formatPace(distanceKm, elapsedSeconds)}/km
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-slate-950/70 backdrop-blur-md border border-white/15 p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold text-white/75">
+                <span>🏃 Total distance</span>
+              </div>
+              <div className="flex items-end justify-between h-3 gap-[2px] px-0.5">
+                {Array.from({ length: 16 }).map((_, idx) => {
+                  const activeBars = Math.max(1, Math.round(routeProgress * 16));
+                  const isActive = idx < activeBars;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-[2px] rounded-full transition-all ${
+                        idx === activeBars - 1
+                          ? 'h-3 bg-white'
+                          : isActive
+                            ? 'h-2 bg-emerald-300'
+                            : 'h-2 bg-white/25'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-xl font-black text-white tabular-nums">
+                  {distanceKm.toFixed(2)}
+                  <span className="text-xs font-bold text-white/70 ml-0.5">km</span>
+                </span>
+                <span className="text-[10px] font-bold text-white/60">
+                  / {course.distanceKm.toFixed(1)}km
                 </span>
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* 4. 하단 플로팅 액션바 & 대형 START 버튼 (Step 1) */}
-      <footer className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-6 pt-2">
-        <div className="max-w-lg mx-auto flex flex-col gap-2.5">
-          {/* GPS 상태 표시줄 */}
-          <div className="flex items-center justify-between text-[11px] px-2 text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${isTracking ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-              {gpsStatus}
-            </span>
-            <span className="font-mono">{loopCount}x Loop ({course.distanceKm.toFixed(2)} km)</span>
-          </div>
-
-          {/* 탐험 중 실시간 대시보드 지표 */}
-          {activityState !== 'idle' && (
-            <div className="grid grid-cols-3 gap-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-2xl p-2.5 shadow-xl text-center">
-              <div className="p-1">
-                <div className="text-[9px] font-black text-slate-400 uppercase">탐험 시간</div>
-                <div className="text-base font-black text-slate-100 tabular-nums">
-                  {formatElapsedTime(elapsedSeconds)}
-                </div>
-              </div>
-              <div className="p-1 border-x border-slate-800">
-                <div className="text-[9px] font-black text-slate-400 uppercase">이동 거리</div>
-                <div className="text-base font-black text-teal-400 tabular-nums">
-                  {distanceKm.toFixed(2)} <span className="text-[10px] text-slate-400 font-normal">km</span>
-                </div>
-              </div>
-              <div className="p-1">
-                <div className="text-[9px] font-black text-slate-400 uppercase">평균 페이스</div>
-                <div className="text-base font-black text-amber-300 tabular-nums">
-                  {formatPace(distanceKm, elapsedSeconds)}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 대형 START / PAUSE / FINISH 플로팅 버튼 */}
+          {/* 대형 화이트 풀와이드 액션 버튼 */}
           {activityState === 'idle' ? (
             <button
               onClick={() => void startActivity()}
               type="button"
-              className="group relative w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-slate-950 font-black text-lg tracking-wider uppercase shadow-xl shadow-emerald-500/30 hover:shadow-emerald-500/50 active:scale-[0.98] transition-all duration-200 flex items-center justify-center gap-3 border border-emerald-300/60"
+              className="w-full py-4 px-6 rounded-full bg-white hover:bg-stone-100 text-slate-950 font-black text-sm tracking-wide shadow-2xl active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span className="text-xl">⚔️</span>
-              <span>QUEST START (퀘스트 시작)</span>
-              <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75" />
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-400" />
-              </span>
+              <span>▶</span>
+              <span>Start Workout (퀘스트 시작)</span>
             </button>
           ) : (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               {activityState === 'running' ? (
                 <button
                   type="button"
                   onClick={pauseActivity}
-                  className="py-3.5 px-4 rounded-xl bg-slate-800/90 border border-slate-600 text-slate-200 font-black text-sm tracking-wide uppercase shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                  className="py-3.5 px-4 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white font-black text-xs tracking-wide shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <span>⏸️</span> 일시 정지
+                  <span>⏸️</span>
+                  <span>Pause</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={resumeActivity}
-                  className="py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-sm tracking-wide uppercase shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                  className="py-3.5 px-4 rounded-full bg-amber-400 text-slate-950 font-black text-xs tracking-wide shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <span>▶️</span> 탐험 재개
+                  <span>▶️</span>
+                  <span>Resume</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => void completeActivity()}
-                className="py-3.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 text-white font-black text-sm tracking-wide uppercase shadow-lg shadow-rose-600/30 active:scale-[0.98] transition-all flex items-center justify-center gap-2 border border-rose-400/40"
+                className="py-3.5 px-4 rounded-full bg-white hover:bg-stone-100 text-slate-950 font-black text-xs tracking-wide shadow-xl active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>🏁</span> 퀘스트 완료
+                <span>🏁</span>
+                <span>Stop Workout</span>
               </button>
             </div>
           )}

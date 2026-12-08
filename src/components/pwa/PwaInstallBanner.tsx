@@ -67,31 +67,31 @@ export default function PwaInstallBanner() {
 
   return (
     <>
-      {/* 상단/하단 모던 플로팅 PWA 설치 배너 */}
-      <div className="fixed top-3 left-3 right-3 z-50 max-w-md mx-auto">
-        <div className="bg-slate-900/95 text-white backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-slate-700 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top duration-300">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-500 to-indigo-500 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-md">
+      {/* 인라인 상단 PWA 설치 배너 (헤더를 가리지 않도록 문서 흐름 내 배치) */}
+      <div className="px-3 pt-2.5 pb-1 bg-slate-50">
+        <div className="bg-slate-900 text-white rounded-2xl p-2.5 shadow-md border border-slate-700 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-violet-500 to-indigo-500 text-white font-black text-[10px] flex items-center justify-center shrink-0 shadow-sm">
               RQ
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-black text-white truncate">RunQuest PH 앱 다운로드</p>
-              <p className="text-[10px] text-slate-400 truncate">홈 화면에 설치하고 전체 화면으로 즐겨보세요</p>
+              <p className="text-[11px] font-black text-white truncate">RunQuest PH 앱 설치</p>
+              <p className="text-[10px] text-slate-400 truncate">홈 화면에 추가해 전체 화면으로 실행</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={handleInstallClick}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-black text-xs shadow-md active:scale-95 transition-all"
+              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-black text-[11px] shadow-sm active:scale-95 transition-all cursor-pointer"
             >
-              📲 앱 설치
+              📲 설치
             </button>
             <button
               type="button"
               onClick={handleDismiss}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
               title="닫기"
             >
               ✕

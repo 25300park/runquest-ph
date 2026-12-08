@@ -442,7 +442,7 @@ export default function CrewTownPlaza({ compact = false }: CrewTownPlazaProps) {
                     loop
                     muted
                     playsInline
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-full object-contain bg-slate-950/30"
                   />
                 ) : (
                   <img

@@ -33,6 +33,16 @@ function formatElapsedTime(totalSeconds: number) {
   return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 }
 
+function formatPaceDisplay(distanceKm: number, totalSeconds: number) {
+  if (distanceKm <= 0 || totalSeconds <= 0) {
+    return "5'30\"";
+  }
+  const secPerKm = Math.round(totalSeconds / distanceKm);
+  const min = Math.floor(secPerKm / 60);
+  const sec = secPerKm % 60;
+  return `${min}'${sec.toString().padStart(2, '0')}"`;
+}
+
 export default function QuestCompletedPage() {
   const { courseId } = useParams();
   const location = useLocation();
@@ -198,14 +208,19 @@ export default function QuestCompletedPage() {
   const [lootOpened, setLootOpened] = useState(false);
   const [lootParticles, setLootParticles] = useState<Array<{ id: number; icon: string; left: number }>>([]);
 
-  const totalXpAfter = progressUpdate.progress.totalXp;
+  const totalXpAfter = summary
+    ? progressUpdate.progress.totalXp
+    : progressUpdate.progress.totalXp + xpEarned;
   const effectiveLevel = calculateLevelFromXp(totalXpAfter);
   const levelBaseXp = getCurrentLevelBaseXp(totalXpAfter);
   const nextLevelXp = getNextLevelXp(totalXpAfter);
   const levelProgressPercent =
     nextLevelXp <= totalXpAfter
       ? 100
-      : Math.round(((totalXpAfter - levelBaseXp) / (nextLevelXp - levelBaseXp)) * 100);
+      : Math.max(
+          5,
+          Math.round(((totalXpAfter - levelBaseXp) / (nextLevelXp - levelBaseXp)) * 100)
+        );
   const unlockedGear =
     LEVEL_EQUIPMENT_PROGRESSION.find((g) => g.level === effectiveLevel) ??
     LEVEL_EQUIPMENT_PROGRESSION[0];
@@ -223,10 +238,10 @@ export default function QuestCompletedPage() {
     const startTime = performance.now();
 
     function tick(now: number) {
-      const elapsed = now - startTime;
+      const elapsed = Math.max(0, now - startTime);
       const t = Math.min(1, elapsed / durationMs);
       const eased = 1 - Math.pow(1 - t, 3);
-      setDisplayedXp(Math.round(target * eased));
+      setDisplayedXp(Math.max(0, Math.round(target * eased)));
       if (t < 1) {
         frameId = requestAnimationFrame(tick);
       }
@@ -255,147 +270,214 @@ export default function QuestCompletedPage() {
     setTimeout(() => setLootParticles([]), 1000);
   }
 
+  const avgPaceDisplay = formatPaceDisplay(distanceKm, durationSeconds);
+
   return (
-    <section className="min-h-full space-y-5 bg-[#111816] px-4 py-8 text-center text-stone-50 pb-24">
-      <div className="mx-auto grid h-20 w-20 place-items-center rounded-full border-4 border-amber-200 bg-quest-teal text-3xl font-black shadow-[0_0_34px_rgba(20,184,166,0.45)] animate-rq-squash-pop">
-        +{displayedXp}
-      </div>
-      <div>
-        <p className="text-sm font-black uppercase text-amber-200">Quest completed</p>
-        <h1 className="mt-2 text-3xl font-black text-stone-50">You cleared {courseName}.</h1>
-        <p className="mt-2 text-sm text-stone-300">
-          <strong className="text-amber-300">+{displayedXp} XP</strong> 획득 · {areaName} 탐험도 상승!
-        </p>
-      </div>
-
-      {/* 실시간 롤링 XP 게이지 */}
-      <div className="rounded-2xl border border-stone-800 bg-stone-900/90 p-4 text-left space-y-2">
-        <div className="flex items-center justify-between text-xs font-black">
-          <span className="text-amber-300">🏅 Level {effectiveLevel}</span>
-          <span className="text-stone-300 font-mono">{levelProgressPercent}%</span>
-        </div>
-        <div className="h-2.5 w-full rounded-full bg-stone-800 overflow-hidden">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 transition-all duration-1000 ease-out"
-            style={{ width: `${levelProgressPercent}%` }}
-          />
-        </div>
-      </div>
-
-      {/* 인터랙티브 보물상자 개봉 카드 */}
-      <div className="relative rounded-3xl border border-amber-400/40 bg-gradient-to-br from-stone-900 via-amber-950/30 to-stone-900 p-5 shadow-xl overflow-hidden">
-        {lootParticles.map((p) => (
-          <span
-            key={p.id}
-            style={{ left: `${p.left}%` }}
-            className="absolute top-1/2 z-20 text-2xl pointer-events-none animate-rq-float-up"
+    <div className="min-h-screen bg-slate-900 flex justify-center">
+      <section className="w-full max-w-md min-h-screen bg-white text-slate-950 px-5 pt-5 pb-12 space-y-5 font-sans">
+        {/* 1. 상단 미니멀 네비게이션 */}
+        <header className="flex items-center justify-between">
+          <Link
+            to="/character-dashboard"
+            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-900 flex items-center justify-center text-sm font-black transition-all"
+            title="홈으로"
           >
-            {p.icon}
+            ←
+          </Link>
+          <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-black">
+            🏅 Level {effectiveLevel} · {levelProgressPercent}%
           </span>
-        ))}
-
-        {!lootOpened ? (
-          <button
-            type="button"
-            onClick={handleOpenLootBox}
-            className="w-full flex flex-col items-center justify-center gap-2 py-2 cursor-pointer group active:scale-95 transition-all"
+          <Link
+            to="/history"
+            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-sm transition-all"
+            title="활동 기록 보관소"
           >
-            <span className="text-5xl animate-bounce drop-shadow-[0_0_18px_rgba(251,191,36,0.5)]">
-              🎁
+            📜
+          </Link>
+        </header>
+
+        {/* 2. 오늘 날짜 & 완주 코스 타이틀 */}
+        <div>
+          <p className="text-xs font-bold text-slate-400">
+            Today · {areaName} · Quest Completed
+          </p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <h1 className="text-2xl font-black tracking-tight text-slate-950 truncate">
+              {courseName}
+            </h1>
+            <span className="text-xs font-black text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full shrink-0">
+              +{displayedXp} XP
             </span>
-            <span className="text-sm font-black text-amber-300">
-              퀘스트 보상 상자 도착!
+          </div>
+
+          {/* 슬림 XP 게이지 */}
+          <div className="mt-3 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-1000 ease-out"
+              style={{ width: `${levelProgressPercent}%` }}
+            />
+          </div>
+        </div>
+
+        {/* 3. NRC 스타일 2×2 라이트 그레이 스탯 그리드 */}
+        <div className="grid grid-cols-2 gap-3 text-left">
+          <div className="rounded-2xl bg-slate-100 p-4 space-y-2">
+            <p className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
+              <span>👟</span> Avg. Pace
+            </p>
+            <p className="text-2xl font-black text-slate-950 tabular-nums">{avgPaceDisplay}</p>
+          </div>
+          <div className="rounded-2xl bg-slate-100 p-4 space-y-2">
+            <p className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
+              <span>⚡</span> XP Earned
+            </p>
+            <p className="text-2xl font-black text-emerald-700 tabular-nums">+{displayedXp}</p>
+          </div>
+          <div className="rounded-2xl bg-slate-100 p-4 space-y-2">
+            <p className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
+              <span>⏱️</span> Time
+            </p>
+            <p className="text-2xl font-black text-slate-950 tabular-nums">
+              {formatElapsedTime(durationSeconds)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-slate-100 p-4 space-y-2">
+            <p className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
+              <span>🏃</span> Distance
+            </p>
+            <p className="text-2xl font-black text-slate-950 tabular-nums">
+              {distanceKm.toFixed(2)} <span className="text-xs font-bold text-slate-500">km</span>
+            </p>
+          </div>
+        </div>
+
+        {/* 4. 인터랙티브 보물상자 개봉 카드 */}
+        <div className="relative rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-emerald-50 p-4 shadow-sm overflow-hidden">
+          {lootParticles.map((p) => (
+            <span
+              key={p.id}
+              style={{ left: `${p.left}%` }}
+              className="absolute top-1/2 z-20 text-2xl pointer-events-none animate-rq-float-up"
+            >
+              {p.icon}
             </span>
-            <span className="px-4 py-1.5 rounded-full bg-amber-400 text-stone-950 text-xs font-black shadow-md group-hover:bg-amber-300">
-              터치해서 상자 열기 ✨
-            </span>
-          </button>
-        ) : (
-          <div className="space-y-3 animate-rq-squash-pop">
-            <div className="flex items-center justify-center gap-2 text-amber-300">
-              <span className="text-2xl">🎉</span>
-              <span className="text-sm font-black uppercase tracking-wider">보상 획득 완료!</span>
+          ))}
+
+          {!lootOpened ? (
+            <button
+              type="button"
+              onClick={handleOpenLootBox}
+              className="w-full flex items-center justify-between gap-3 py-1 cursor-pointer group active:scale-[0.98] transition-all"
+            >
+              <div className="flex items-center gap-3 text-left">
+                <span className="text-4xl animate-bounce">🎁</span>
+                <div>
+                  <span className="text-sm font-black text-slate-900 block">
+                    퀘스트 보상 상자 도착!
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    골드 &amp; 장비 보상을 확인해 보세요
+                  </span>
+                </div>
+              </div>
+              <span className="px-3.5 py-2 rounded-full bg-slate-950 text-white text-xs font-black shadow-sm group-hover:bg-slate-800 shrink-0">
+                열기 ✨
+              </span>
+            </button>
+          ) : (
+            <div className="space-y-2.5 animate-rq-squash-pop">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-emerald-700 uppercase tracking-wider">
+                  🎉 보상 획득 완료!
+                </span>
+                <span className="text-xs font-black text-amber-600">+{goldReward}G</span>
+              </div>
+              <div className="rounded-2xl bg-white border border-slate-200 p-3 flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-500">현재 장착 장비</span>
+                <span className="font-black text-slate-900">
+                  {unlockedGear.slotIcon} Lv.{unlockedGear.level} {unlockedGear.itemName}
+                </span>
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-stone-950/80 border border-stone-800 p-2.5">
-                <p className="text-[10px] font-bold text-stone-400">획득 XP</p>
-                <p className="text-sm font-black text-emerald-400 mt-0.5">+{xpEarned}</p>
-              </div>
-              <div className="rounded-xl bg-stone-950/80 border border-stone-800 p-2.5">
-                <p className="text-[10px] font-bold text-stone-400">러닝 골드</p>
-                <p className="text-sm font-black text-amber-300 mt-0.5">+{goldReward}G</p>
-              </div>
-              <div className="rounded-xl bg-stone-950/80 border border-stone-800 p-2.5">
-                <p className="text-[10px] font-bold text-stone-400">장비 티어</p>
-                <p className="text-xs font-black text-cyan-300 mt-0.5 truncate">
-                  {unlockedGear.slotIcon} {unlockedGear.itemName}
-                </p>
-              </div>
-            </div>
+          )}
+        </div>
+
+        {progressUpdate.didLevelUp && (
+          <div className="animate-rq-squash-pop rounded-2xl border border-amber-300 bg-amber-100 px-4 py-3 text-slate-950 flex items-center justify-between">
+            <span className="text-xs font-black uppercase">Level Up! 🎉</span>
+            <span className="text-base font-black">
+              Lv.{progressUpdate.previousLevel} → Lv.{progressUpdate.currentLevel}
+            </span>
           </div>
         )}
-      </div>
 
-      {progressUpdate.didLevelUp && (
-        <div className="animate-rq-squash-pop rounded-2xl border border-amber-200 bg-amber-300 px-4 py-3 text-stone-950 shadow-[0_0_34px_rgba(250,204,21,0.28)]">
-          <p className="text-xs font-black uppercase">Level Up! 🎉</p>
-          <p className="mt-1 text-xl font-black">
-            Level {progressUpdate.previousLevel} → {progressUpdate.currentLevel}
-          </p>
-        </div>
-      )}
-      {characterRewardStatus && (
-        <div className="rounded-2xl border border-teal-200/30 bg-teal-950/30 px-4 py-3 text-sm font-bold text-teal-100">
-          {characterRewardStatus}
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-3 text-left">
-        <div className="rounded-2xl bg-stone-900 p-4">
-          <p className="text-sm text-stone-500">Distance</p>
-          <p className="text-xl font-black">{distanceKm.toFixed(2)} km</p>
-        </div>
-        <div className="rounded-2xl bg-stone-900 p-4">
-          <p className="text-sm text-stone-500">Time</p>
-          <p className="text-xl font-black">{formatElapsedTime(durationSeconds)}</p>
-        </div>
-        <div className="rounded-2xl bg-stone-900 p-4">
-          <p className="text-sm text-stone-500">XP earned</p>
-          <p className="text-xl font-black text-amber-200">{xpEarned}</p>
-        </div>
-        <div className="rounded-2xl bg-stone-900 p-4">
-          <p className="text-sm text-stone-500">Area progress</p>
-          <p className="text-xl font-black">+{course.explorationReward}%</p>
-        </div>
-      </div>
-      <div className="rounded-2xl border border-stone-700 bg-stone-900 p-4 text-left">
-        <p className="text-xs font-black uppercase text-amber-200">XP breakdown</p>
-        <div className="mt-3 grid gap-2 text-sm text-stone-300">
-          <div className="flex justify-between">
-            <span>Distance XP</span>
-            <span>{progressUpdate.reward.baseXp}</span>
+        {characterRewardStatus && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
+            {characterRewardStatus}
           </div>
-          <div className="flex justify-between">
-            <span>{course.difficulty} route bonus</span>
-            <span>{progressUpdate.reward.difficultyBonusXp}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Consistency bonus</span>
-            <span>{progressUpdate.reward.consistencyBonusXp}</span>
-          </div>
-        </div>
-      </div>
+        )}
 
-      {/* Phase 7: 스쳐간 라이벌 로그 리스트 */}
-      <div className="text-left">
-        <RivalLogList />
-      </div>
+        {/* 5. NRC 스타일 라이트 루트 맵 카드 */}
+        <div className="relative rounded-3xl overflow-hidden bg-slate-100 border border-slate-200 h-44 shadow-inner">
+          <svg
+            viewBox="0 0 360 176"
+            className="w-full h-full"
+            preserveAspectRatio="none"
+          >
+            {/* 은은한 도시 블록 라인 */}
+            <path
+              d="M0 44 H360 M0 88 H360 M0 132 H360 M72 0 V176 M144 0 V176 M216 0 V176 M288 0 V176"
+              stroke="#e2e8f0"
+              strokeWidth="2"
+              fill="none"
+            />
+            {/* 실제 주행 경로 라인 */}
+            <path
+              d="M 48 128 L 118 68 L 195 104 L 260 52 L 312 118"
+              stroke="#0f172a"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </svg>
 
-      <Link
-        to="/profile"
-        className="block rounded-2xl border border-amber-200 bg-amber-300 px-4 py-4 font-black text-stone-950"
-      >
-        View Progress
-      </Link>
-    </section>
+          {/* 지도 위 플로팅 마커 칩 */}
+          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-white shadow-sm border border-slate-200 text-[10px] font-black text-slate-800">
+            📍 {areaName}
+          </span>
+          <span className="absolute top-8 right-12 px-2 py-0.5 rounded-lg bg-white shadow-sm border border-slate-200 text-[10px] font-black text-slate-700">
+            {distanceKm > 0 ? `${(distanceKm * 0.5).toFixed(1)} Km` : '0.5 Km'}
+          </span>
+          <span className="absolute bottom-4 left-24 px-2 py-0.5 rounded-lg bg-white shadow-sm border border-slate-200 text-[10px] font-black text-slate-700">
+            {distanceKm > 0 ? `${distanceKm.toFixed(1)} Km` : '1.0 Km'}
+          </span>
+          <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-black shadow-sm">
+            +{course.explorationReward}% 탐험
+          </span>
+        </div>
+
+        {/* 스쳐간 라이벌 로그 */}
+        <div className="text-left">
+          <RivalLogList />
+        </div>
+
+        {/* 하단 액션 버튼 */}
+        <div className="flex gap-2.5 pt-1">
+          <Link
+            to="/character-dashboard"
+            className="flex-1 py-3.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-xs text-center transition-all"
+          >
+            홈으로
+          </Link>
+          <Link
+            to="/profile"
+            className="flex-1 py-3.5 rounded-full bg-slate-950 hover:bg-slate-800 text-white font-black text-xs text-center shadow-lg transition-all"
+          >
+            View Progress
+          </Link>
+        </div>
+      </section>
+    </div>
   );
 }
