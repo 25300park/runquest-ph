@@ -31,6 +31,11 @@ import {
   updateMediaSession,
   clearMediaSession
 } from '../utils/backgroundKeepAlive';
+import { loadCustomCharacterVideoUrl } from '../utils/customMediaStorage';
+import { INITIAL_CREW_MATES } from '../services/crewPlazaService';
+import { getExplorerOutfitTier } from '../services/aiCharacterService';
+import { playHighFiveSfx, playTapSfx } from '../utils/gameAudio';
+import { calculateLevelFromXp } from '../utils/xp';
 
 type RunNavigationState = {
   course: Course;
@@ -131,13 +136,29 @@ const userGpsIcon = L.divIcon({
 });
 
 // 지도 중심을 사용자 위치에 맞추는 헬퍼 컴포넌트
-function MapRecenter({ position, isTracking }: { position: LatLngTuple; isTracking: boolean }) {
+function MapRecenter({
+  position,
+  isTracking,
+  viewMode
+}: {
+  position: LatLngTuple;
+  isTracking: boolean;
+  viewMode: 'rpg-video' | 'full-map';
+}) {
   const map = useMap();
   useEffect(() => {
     if (isTracking) {
       map.panTo(position, { animate: true, duration: 1 });
     }
   }, [position, isTracking, map]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [viewMode, map]);
+
   return null;
 }
 
@@ -184,6 +205,50 @@ export default function ActivityTrackingPage() {
   // Phase 10: 보이스 컴패니언 자막 및 마일스톤 관리
   const [voiceCaption, setVoiceCaption] = useState<VoiceMessage | null>(null);
   const lastSpokenKmRef = useRef(0);
+
+  // RPG 시네마틱 비디오 + 원형 미니맵 모드
+  const [viewMode, setViewMode] = useState<'rpg-video' | 'full-map'>('rpg-video');
+  const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null);
+  const [crewPingMessage, setCrewPingMessage] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const runProgressSnapshot = useMemo(() => getGameProgress(), []);
+  const myLevel = calculateLevelFromXp(runProgressSnapshot.totalXp);
+  const mySavedAvatar =
+    typeof window !== 'undefined' ? window.localStorage.getItem('runquest-selected-avatar') : null;
+  const myPortraitUrl =
+    mySavedAvatar &&
+    (mySavedAvatar.startsWith('data:image/') || mySavedAvatar.startsWith('/images/explorer-tiers/'))
+      ? mySavedAvatar
+      : getExplorerOutfitTier(myLevel).fallbackImage;
+
+  useEffect(() => {
+    void loadCustomCharacterVideoUrl().then((url) => {
+      if (url) setCustomVideoUrl(url);
+    });
+  }, []);
+
+  // 실시간 페이스 연동 영상 재생 속도(playbackRate) 및 일시정지 절전 제어
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (viewMode === 'full-map' || activityState === 'paused') {
+      video.pause();
+      return;
+    }
+
+    if (activityState === 'idle') {
+      video.playbackRate = 0.85;
+      void video.play().catch(() => undefined);
+      return;
+    }
+
+    const paceSecPerKm = distanceKm > 0.02 && elapsedSeconds > 0 ? elapsedSeconds / distanceKm : 360;
+    const targetRate = paceSecPerKm < 300 ? 1.35 : paceSecPerKm > 480 ? 0.8 : 1.0;
+    video.playbackRate = targetRate;
+    void video.play().catch(() => undefined);
+  }, [activityState, distanceKm, elapsedSeconds, viewMode]);
 
   useEffect(() => {
     voiceCompanion.onMessage((msg) => {
@@ -572,11 +637,41 @@ export default function ActivityTrackingPage() {
 
   return (
     <div className="fixed inset-0 w-screen h-screen overflow-hidden bg-slate-950 font-sans select-none">
-      {/* 1. 배경: 풀스크린 탐험 지도 (Step 1 & Step 3) */}
-      <div className="absolute inset-0 z-0">
+      {/* 0. RPG 시네마틱 달리는 영상 배경 (rpg-video 모드일 때 화면 전체 재생) */}
+      {viewMode === 'rpg-video' && (
+        <div className="absolute inset-0 z-0 overflow-hidden bg-slate-950">
+          <video
+            ref={videoRef}
+            key={customVideoUrl || 'default-rpg-runner-video'}
+            src={customVideoUrl || '/images/avatars/8.mp4'}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/60 via-transparent to-slate-950/85" />
+        </div>
+      )}
+
+      {/* 1. 탐험 지도: rpg-video 모드에서는 우측 상단 원형 미니맵, full-map 모드에서는 전체 화면 */}
+      <div
+        onClick={() => {
+          if (viewMode === 'rpg-video') {
+            playTapSfx();
+            setViewMode('full-map');
+          }
+        }}
+        className={
+          viewMode === 'rpg-video'
+            ? 'absolute top-4 right-4 z-30 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-amber-300/80 shadow-[0_0_24px_rgba(0,0,0,0.7)] overflow-hidden cursor-pointer ring-4 ring-slate-950/40'
+            : 'absolute inset-0 z-0'
+        }
+        title={viewMode === 'rpg-video' ? '터치하여 전체 지도 보기' : undefined}
+      >
         <MapContainer
           center={currentPosition}
-          zoom={16}
+          zoom={viewMode === 'rpg-video' ? 15 : 16}
           scrollWheelZoom={false}
           zoomControl={false}
           className="w-full h-full"
@@ -585,7 +680,7 @@ export default function ActivityTrackingPage() {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <MapRecenter position={currentPosition} isTracking={isTracking} />
+          <MapRecenter position={currentPosition} isTracking={isTracking} viewMode={viewMode} />
           
           {/* 전체 계획 코스 가이드선 (반투명 슬레이트, 도로망 정밀 정렬) */}
           <Polyline 
@@ -690,50 +785,132 @@ export default function ActivityTrackingPage() {
           </div>
         )}
 
-        {/* 맵 가장자리 비네팅 및 HUD 가독성 오버레이 */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/80 via-transparent to-slate-950/90" />
+        {/* 맵 가장자리 비네팅 (full-map 모드에서만) */}
+        {viewMode === 'full-map' && (
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/80 via-transparent to-slate-950/90" />
+        )}
       </div>
 
-      {/* 2. 상단 오버레이: 풀스크린 글래스 컨트롤 & 퀘스트 타이틀 */}
-      <header className="absolute top-0 left-0 right-0 z-20 px-4 pt-4 pb-2">
-        <div className="max-w-lg mx-auto space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+      {/* 우측 상단 미니맵 하단 라벨 / 전체 지도 복귀 버튼 */}
+      {viewMode === 'rpg-video' ? (
+        <button
+          type="button"
+          onClick={() => {
+            playTapSfx();
+            setViewMode('full-map');
+          }}
+          className="absolute top-34 sm:top-38 right-6 z-30 px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-amber-300/50 text-[10px] font-black text-amber-200 shadow-lg cursor-pointer"
+        >
+          🗺️ 지도 확대
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            playTapSfx();
+            setViewMode('rpg-video');
+          }}
+          className="absolute top-16 right-4 z-30 px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-xs font-black text-white shadow-xl cursor-pointer"
+        >
+          🎬 RPG 영상 모드
+        </button>
+      )}
+
+      {/* 우측 크루원 초상화 스택 (rpg-video 모드에서 우측 배치, 터치 시 하이파이브) */}
+      {viewMode === 'rpg-video' && (
+        <div className="absolute top-44 right-4 z-20 flex flex-col items-end gap-2.5">
+          {INITIAL_CREW_MATES.map((mate) => (
+            <button
+              key={mate.id}
+              type="button"
+              onClick={() => {
+                playHighFiveSfx();
+                setCrewPingMessage(`🙌 ${mate.name} 님에게 러닝 중 하이파이브를 보냈습니다! +10 XP`);
+                window.setTimeout(() => setCrewPingMessage(null), 2600);
+              }}
+              className="relative group flex items-center cursor-pointer active:scale-95 transition-all"
+              title={`${mate.name} 에게 하이파이브 보내기`}
+            >
+              <div className="w-11 h-11 rounded-full border-2 border-emerald-300/90 bg-slate-900 overflow-hidden shadow-lg">
+                <img
+                  src={mate.avatarUrl}
+                  alt={mate.name}
+                  className="w-full h-full object-cover object-top"
+                />
+              </div>
+              <span className="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-full bg-slate-950/90 border border-white/25 text-[9px] font-black text-amber-300">
+                Lv.{mate.level}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {crewPingMessage && (
+        <div className="absolute top-28 left-4 right-36 z-40 rounded-2xl bg-slate-950/90 border border-emerald-400/60 px-3 py-2 text-[11px] font-black text-emerald-200 shadow-xl animate-rq-squash-pop">
+          {crewPingMessage}
+        </div>
+      )}
+
+      {/* 2. 좌측 상단 RPG 플레이어 HUD (첨부 이미지 좌상단 스타일) */}
+      <header
+        className={`absolute top-0 left-0 z-20 px-4 pt-4 pb-2 ${
+          viewMode === 'rpg-video' ? 'right-36' : 'right-0'
+        }`}
+      >
+        <div className="max-w-lg space-y-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="w-9 h-9 rounded-full bg-slate-950/60 hover:bg-slate-950/80 backdrop-blur-md border border-white/20 text-white flex items-center justify-center text-sm transition-all cursor-pointer"
+              className="w-8 h-8 rounded-full bg-slate-950/70 hover:bg-slate-950/90 backdrop-blur-md border border-white/20 text-white flex items-center justify-center text-xs font-black shrink-0 cursor-pointer"
               title="뒤로"
             >
               ←
             </button>
 
-            <span className="px-3.5 py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md border border-white/20 text-[11px] font-black text-white">
-              Goal: {course.distanceKm.toFixed(1)} km · {loopCount}x
-            </span>
+            <div className="w-10 h-10 rounded-full border-2 border-amber-300/80 overflow-hidden bg-slate-900 shrink-0 shadow-md">
+              <img
+                src={myPortraitUrl}
+                alt="Runner"
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
 
-            <div className="px-3 py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md border border-amber-300/40 text-[11px] font-black text-amber-300 tabular-nums">
-              +{xpEarned} XP
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-black">
+                <span className="text-amber-300 drop-shadow">+{xpEarned} XP</span>
+                <span className="text-white/90 font-mono">
+                  {Math.round(routeProgress * 100)}%
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-950/75 border border-white/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-300 transition-all duration-300"
+                  style={{ width: `${Math.max(8, Math.round(routeProgress * 100))}%` }}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="flex items-end justify-between gap-2">
-            <div className="min-w-0 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/15 px-3 py-2">
-              <p className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 rounded-2xl bg-slate-950/70 backdrop-blur-md border border-white/15 px-3 py-1.5">
+              <p className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider truncate">
                 {course.areaName} • {nextCheckpoint?.name ?? 'Finish'}
               </p>
-              <h1 className="text-lg font-black text-white truncate">
-                {course.name}
+              <h1 className="text-sm font-black text-white truncate">
+                {course.name} ({course.distanceKm.toFixed(1)} km · {loopCount}x)
               </h1>
             </div>
 
             {activityState === 'idle' && (
-              <div className="flex items-center gap-1 bg-slate-950/60 backdrop-blur-md p-1 rounded-full border border-white/15 shrink-0">
+              <div className="flex items-center gap-1 bg-slate-950/70 backdrop-blur-md p-1 rounded-full border border-white/15 shrink-0">
                 {[1, 2, 3].map((count) => (
                   <button
                     key={count}
                     type="button"
                     onClick={() => setLoopCount(count)}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black transition-all cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black transition-all cursor-pointer ${
                       loopCount === count
                         ? 'bg-white text-slate-950 shadow-sm'
                         : 'text-white/70 hover:text-white'
