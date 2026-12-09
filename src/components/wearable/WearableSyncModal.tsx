@@ -16,6 +16,7 @@ import {
 } from '../../services/wearableSyncService';
 import { parseGpxOrTcx, type ParsedWorkoutData } from '../../utils/gpxParser';
 import { completeActivityProgress } from '../../utils/gameProgress';
+import { evolveCharacterOnLevelUp } from '../../services/aiCharacterService';
 import { recordExplorationDistance, saveExploredBreadcrumbs } from '../../utils/fogOfWar';
 import type { Course } from '../../types/course';
 import type { CompletedActivitySummary } from '../../types/activity';
@@ -46,7 +47,7 @@ const SAMPLE_GPX_CONTENT = `<?xml version="1.0" encoding="UTF-8"?>
 
 export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: WearableSyncModalProps) {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<TabType>('auto');
+  const [activeTab, setActiveTab] = useState<TabType>('manual');
   const [connections, setConnections] = useState<Record<WearableProvider, WearableConnection>>(() => getWearableConnections());
   const [syncedActivities, setSyncedActivities] = useState<SyncedWearableActivity[]>([]);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -165,7 +166,12 @@ export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: We
         durationSeconds: manualParsedData.durationSeconds
       };
 
-      completeActivityProgress(freeCourse, summary);
+      const progressUpdate = completeActivityProgress(freeCourse, summary);
+      void evolveCharacterOnLevelUp({
+        previousLevel: progressUpdate.previousLevel,
+        nextLevel: progressUpdate.currentLevel,
+        goldEarned: Math.max(30, Math.round(progressUpdate.reward.totalXp * 0.35))
+      });
 
       if (manualParsedData.routeCoordinates.length > 0) {
         saveExploredBreadcrumbs(manualParsedData.routeCoordinates);
@@ -211,19 +217,6 @@ export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: We
         <div className="flex border-b border-slate-100 bg-slate-50 px-3 pt-2 gap-1 text-xs font-black">
           <button
             type="button"
-            onClick={() => setActiveTab('auto')}
-            className={`flex-1 py-2.5 rounded-t-2xl flex items-center justify-center gap-1.5 transition-all ${
-              activeTab === 'auto'
-                ? 'bg-white text-indigo-700 shadow-sm border-t-2 border-indigo-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <span>☁️</span>
-            <span>자동 동기화 (Auto)</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab('manual')}
             className={`flex-1 py-2.5 rounded-t-2xl flex items-center justify-center gap-1.5 transition-all ${
               activeTab === 'manual'
@@ -232,7 +225,20 @@ export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: We
             }`}
           >
             <span>📁</span>
-            <span>수동 파일 (GPX)</span>
+            <span>GPX/TCX 업로드</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('auto')}
+            className={`flex-1 py-2.5 rounded-t-2xl flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === 'auto'
+                ? 'bg-white text-indigo-700 shadow-sm border-t-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <span>☁️</span>
+            <span>클라우드 (Auto)</span>
           </button>
 
           <button
@@ -435,6 +441,13 @@ export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: We
                   >
                     🧪 샘플 워치 데이터(BGC 3.2km) 즉시 불러와서 테스트하기
                   </button>
+
+                  <div className="w-full mt-2 rounded-2xl bg-slate-50 border border-slate-200 p-3 text-left space-y-1 text-[11px] text-slate-600">
+                    <p className="font-black text-slate-800">⌚ 워치별 무료 GPX 내보내기 방법</p>
+                    <p>• <span className="font-bold">삼성 헬스</span>: 운동 기록 → 우측 상단 ⋮ → GPX 파일로 내보내기</p>
+                    <p>• <span className="font-bold">애플워치</span>: HealthFit / WorkOutDoors 등 앱에서 GPX 내보내기</p>
+                    <p>• <span className="font-bold">가민 / 샤오미</span>: Garmin Connect 또는 Mi Fitness(Zepp) → 내보내기(GPX/TCX)</p>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3 animate-in zoom-in-95 duration-200">

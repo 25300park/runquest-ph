@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { MapContainer, Polyline, TileLayer } from 'react-leaflet';
 import { parseGpxOrTcx, type ParsedWorkoutData } from '../utils/gpxParser';
 import { completeActivityProgress } from '../utils/gameProgress';
+import { evolveCharacterOnLevelUp } from '../services/aiCharacterService';
 import { recordExplorationDistance, saveExploredBreadcrumbs } from '../utils/fogOfWar';
 import type { Course } from '../types/course';
 import type { CompletedActivitySummary } from '../types/activity';
@@ -123,8 +124,13 @@ export default function GpxImportModal({ isOpen, onClose, onImportSuccess }: Gpx
         durationSeconds: parsedData.durationSeconds
       };
 
-      // 1. 경험치 및 레벨업 지급
-      completeActivityProgress(freeCourse, summary);
+      // 1. 경험치 및 레벨업 지급 + 의상/장비 자동 진화
+      const progressUpdate = completeActivityProgress(freeCourse, summary);
+      void evolveCharacterOnLevelUp({
+        previousLevel: progressUpdate.previousLevel,
+        nextLevel: progressUpdate.currentLevel,
+        goldEarned: Math.max(30, Math.round(progressUpdate.reward.totalXp * 0.35))
+      });
 
       // 2. Fog of War 안개 개척
       if (parsedData.routeCoordinates.length > 0) {
