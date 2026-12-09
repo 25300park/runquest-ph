@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapContainer, Polyline, TileLayer } from 'react-leaflet';
 import {
+  buildStravaOAuthUrl,
+  getStravaClientId,
   getWearableConnections,
+  setStravaClientId,
+  syncPendingCloudActivitiesToProgress,
   toggleWearableConnection,
   getSyncedWearableActivities,
   simulateSmartwatchAutoSync,
@@ -52,10 +56,20 @@ export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: We
   const [manualParsedData, setManualParsedData] = useState<ParsedWorkoutData | null>(null);
   const [isManualProcessing, setIsManualProcessing] = useState(false);
 
+  // Strava 실연동 Client ID 설정
+  const [stravaClientIdInput, setStravaClientIdInput] = useState(() => getStravaClientId());
+  const [showStravaConfig, setShowStravaConfig] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
       setConnections(getWearableConnections());
-      void loadHistory();
+      void syncPendingCloudActivitiesToProgress().then((syncedCount) => {
+        if (syncedCount > 0) {
+          setStatusMessage(`🎉 Strava 클라우드에서 새 워치 운동 ${syncedCount}건을 자동 수신했습니다!`);
+          if (onSyncSuccess) onSyncSuccess();
+        }
+        void loadHistory();
+      });
     }
   }, [isOpen]);
 
@@ -242,16 +256,66 @@ export default function WearableSyncModal({ isOpen, onClose, onSyncSuccess }: We
           {/* ========================================================= */}
           {activeTab === 'auto' && (
             <div className="space-y-4">
-              {/* 핵심 안내 배너 */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-50 via-violet-50 to-emerald-50 border border-indigo-100 flex items-start gap-3">
-                <span className="text-2xl shrink-0 mt-0.5">🚀</span>
-                <div>
-                  <h4 className="text-xs font-black text-slate-900">폰 없이 워치만 차고 달려도 100% 자동 저장</h4>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    워치로 러닝을 마치면 귀가 시 블루투스를 거쳐 <strong>GPS 궤적, 거리, 심박수</strong>가
-                    RunQuest Web DB로 실시간 자동 푸시되어 캐릭터 레벨업에 즉시 반영됩니다.
-                  </p>
+              {/* 핵심 안내 배너 + Strava 실연동 OAuth 허브 */}
+              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-orange-50 via-amber-50 to-emerald-50 border border-orange-200 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <span className="text-2xl shrink-0 mt-0.5">🟧</span>
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900">
+                      Strava 클라우드 Webhook 실연동 (애플·삼성·샤오미·가민 통합)
+                    </h4>
+                    <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                      각 워치 앱에서 Strava 연동을 켜두고 아래 버튼으로 Strava 계정을 연결하면, 워치 운동 종료 후 <strong>자동으로 XP와 GPS 경로가 반영</strong>됩니다.
+                    </p>
+                  </div>
                 </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeId = stravaClientIdInput.trim() || getStravaClientId();
+                      if (!activeId) {
+                        setShowStravaConfig(true);
+                        setStatusMessage('ℹ️ 먼저 Strava API Application의 Client ID를 입력해 주세요.');
+                        return;
+                      }
+                      setStravaClientId(activeId);
+                      window.location.href = buildStravaOAuthUrl(activeId);
+                    }}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#fc4c02] hover:bg-[#e34402] text-white font-black text-xs shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    🟧 Strava 계정으로 실제 연동하기
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowStravaConfig((prev) => !prev)}
+                    className="px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-black cursor-pointer"
+                  >
+                    ⚙️ 키 설정
+                  </button>
+                </div>
+
+                {showStravaConfig && (
+                  <div className="rounded-xl bg-slate-900 text-white p-3 space-y-2 text-[11px]">
+                    <p className="font-bold text-amber-300">
+                      Strava API Client ID (strava.com/settings/api)
+                    </p>
+                    <input
+                      type="text"
+                      value={stravaClientIdInput}
+                      onChange={(e) => {
+                        setStravaClientIdInput(e.target.value);
+                        setStravaClientId(e.target.value);
+                      }}
+                      placeholder="예: 123456"
+                      className="w-full rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white"
+                    />
+                    <p className="text-[10px] text-slate-400">
+                      Authorization Callback Domain: <code className="text-emerald-300">{typeof window !== 'undefined' ? window.location.host : 'runquest-ph.vercel.app'}</code>
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* 연동 가능한 워치 / 클라우드 플랫폼 리스트 */}

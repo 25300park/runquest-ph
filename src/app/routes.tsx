@@ -21,6 +21,7 @@ import BountyBoardPage from '../pages/BountyBoardPage';
 import CrewRaidPage from '../pages/CrewRaidPage';
 import RegisterPage from '../pages/RegisterPage';
 import RewardsPage from '../pages/RewardsPage';
+import StravaCallbackPage from '../pages/StravaCallbackPage';
 import BgcTestModePage from '../pages/BgcTestModePage';
 import AdminLayout from '../admin/AdminLayout';
 import AdminLogin from '../admin/AdminLogin';
@@ -64,6 +65,7 @@ export const appRoutes = (
     <Route path="/profile" element={<ProfilePage />} />
     <Route path="/rewards" element={<RewardsPage />} />
     <Route path="/guide" element={<GameGuidePage />} />
+    <Route path="/wearable/strava-callback" element={<StravaCallbackPage />} />
     <Route path="/admin/login" element={<AdminLogin />} />
     <Route
       path="/deploy/status"

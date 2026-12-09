@@ -352,3 +352,128 @@ function getInitialMockActivities(): SyncedWearableActivity[] {
     }
   ];
 }
+
+const STRAVA_CLIENT_ID_STORAGE_KEY = 'runquest_strava_client_id';
+
+export function getStravaClientId(): string {
+  const envId = (import.meta.env.VITE_STRAVA_CLIENT_ID as string | undefined)?.trim();
+  if (envId) return envId;
+  if (typeof window !== 'undefined') {
+    return window.localStorage.getItem(STRAVA_CLIENT_ID_STORAGE_KEY)?.trim() ?? '';
+  }
+  return '';
+}
+
+export function setStravaClientId(clientId: string): void {
+  if (typeof window === 'undefined') return;
+  const trimmed = clientId.trim();
+  if (trimmed) {
+    window.localStorage.setItem(STRAVA_CLIENT_ID_STORAGE_KEY, trimmed);
+  } else {
+    window.localStorage.removeItem(STRAVA_CLIENT_ID_STORAGE_KEY);
+  }
+}
+
+export function buildStravaOAuthUrl(clientId: string): string {
+  const redirectUri =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/wearable/strava-callback`
+      : 'https://runquest-ph.vercel.app/wearable/strava-callback';
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: 'code',
+    redirect_uri: redirectUri,
+    approval_prompt: 'auto',
+    scope: 'activity:read_all',
+  });
+  return `https://www.strava.com/oauth/authorize?${params.toString()}`;
+}
+
+export async function completeStravaOAuthCallback(code: string): Promise<{
+  connected: boolean;
+  athleteName: string;
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase 연결이 필요합니다.');
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user) {
+    throw new Error('Strava 실연동을 저장하려면 먼저 RunQuest PH에 로그인해 주세요.');
+  }
+
+  const { data, error } = await supabase.functions.invoke('strava-oauth-exchange', {
+    body: { code },
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Strava 토큰 교환에 실패했습니다.');
+  }
+
+  const athleteName = (data?.athleteName as string | undefined) || 'Strava Runner';
+  const current = getWearableConnections();
+  const updated: Record<WearableProvider, WearableConnection> = {
+    ...current,
+    strava: {
+      ...current.strava,
+      isConnected: true,
+      athleteName,
+      lastSyncedAt: '방금 전 OAuth 실연동',
+    },
+  };
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(STORAGE_CONNECTIONS_KEY, JSON.stringify(updated));
+  }
+
+  return { connected: true, athleteName };
+}
+
+export async function syncPendingCloudActivitiesToProgress(): Promise<number> {
+  if (!isSupabaseConfigured || !supabase) return 0;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return 0;
+
+    const { data, error } = await supabase
+      .from('synced_wearable_activities')
+      .select('*')
+      .eq('xp_applied', false)
+      .order('synced_at', { ascending: true });
+
+    if (error || !data || data.length === 0) return 0;
+
+    let count = 0;
+    for (const row of data as any[]) {
+      const coords = Array.isArray(row.route_coordinates) ? row.route_coordinates : [];
+      const activity: SyncedWearableActivity = {
+        id: row.id,
+        provider: row.provider,
+        externalActivityId: row.external_activity_id,
+        activityName: row.activity_name,
+        sourceDevice: row.source_device || 'Smartwatch via Strava',
+        distanceKm: Number(row.distance_km),
+        durationSeconds: Number(row.duration_seconds),
+        avgSpeedKmh: Number(row.avg_speed_kmh || 0),
+        avgHeartRate: row.avg_heart_rate,
+        maxHeartRate: row.max_heart_rate,
+        elevationGainM: row.elevation_gain_m || 0,
+        routeCoordinates: coords,
+        xpEarned: Number(row.xp_earned),
+        syncedAt: row.synced_at,
+      };
+      await saveSyncedWearableActivity(activity);
+      await (supabase as any)
+        .from('synced_wearable_activities')
+        .update({ xp_applied: true })
+        .eq('id', row.id);
+      count += 1;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
