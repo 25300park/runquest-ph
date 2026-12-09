@@ -72,7 +72,7 @@ export default function BottomNav() {
             <NavLink
               to="/course-builder"
               className="w-14 h-14 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 text-white shadow-xl shadow-violet-500/40 border-4 border-white flex items-center justify-center text-2xl active:scale-95 hover:scale-105 transition-all"
-              title="새 코스 만들기 & 기록 (Create Route)"
+              title="자유 러닝 & 일일 기록 시작 (Free Run)"
             >
               🏃
             </NavLink>

@@ -43,12 +43,21 @@ function AppShell({ children }: { children: ReactNode }) {
               </span>
               <span className="tracking-tight text-base font-extrabold">RunQuest PH</span>
             </Link>
-            <Link
-              to="/character/create"
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-black text-emerald-700 hover:bg-emerald-100 transition-all"
-            >
-              📸 내 캐릭터
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/guide"
+                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 transition-all"
+                title="게임 계산식 및 시스템 가이드"
+              >
+                ? 가이드
+              </Link>
+              <Link
+                to="/character/create"
+                className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-black text-emerald-700 hover:bg-emerald-100 transition-all"
+              >
+                📸 내 캐릭터
+              </Link>
+            </div>
           </header>
         )}
 
