@@ -1,6 +1,7 @@
 import { requireSupabaseClient } from '../lib/supabase';
 import type { CharacterProfile, EquipmentItemRow } from '../types/rpgCharacter';
 import { buildAvatarPrompt } from '../utils/avatarEngine';
+import { getExplorerOutfitTier, resolveBestAvatarForTier } from './aiCharacterService';
 
 type GenerateAvatarInput = {
   characterId: string;
@@ -12,8 +13,8 @@ type GenerateAvatarInput = {
 };
 
 function deterministicAvatarUrl(input: GenerateAvatarInput) {
-  const seed = encodeURIComponent(`${input.characterId}-${input.level}-${input.xp}`);
-  return `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${seed}`;
+  const tier = getExplorerOutfitTier(input.level);
+  return resolveBestAvatarForTier(tier);
 }
 
 export async function generateAvatarImage(input: GenerateAvatarInput) {

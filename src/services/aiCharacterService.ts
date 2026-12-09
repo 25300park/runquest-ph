@@ -22,6 +22,8 @@ export interface FaceProfileMetadata {
   detectedTraitsSummary: string;
   generatedTierImages: Partial<Record<1 | 2 | 3 | 4, string>>;
   generationMode: 'gemini-ai' | 'anime-tier-preset';
+  sourceFaceBase64?: string;
+  sourceFaceMimeType?: string;
 }
 
 const FACE_PROFILE_STORAGE_KEY = 'runquest-face-profile-v1';
@@ -215,8 +217,26 @@ export function saveFaceProfile(profile: FaceProfileMetadata): void {
   try {
     window.localStorage.setItem(FACE_PROFILE_STORAGE_KEY, JSON.stringify(profile));
   } catch {
-    // localStorage 용량 초과 시 이전 캐시 정리 후 재시도
+    // localStorage 용량 초과 시 원본 base64를 제외하고 메타데이터만 재저장
+    try {
+      const compactProfile: FaceProfileMetadata = {
+        ...profile,
+        sourceFaceBase64: undefined,
+      };
+      window.localStorage.setItem(FACE_PROFILE_STORAGE_KEY, JSON.stringify(compactProfile));
+    } catch {
+      // ignore
+    }
   }
+}
+
+export function resolveBestAvatarForTier(tier: ExplorerOutfitTier): string {
+  const faceProfile = getSavedFaceProfile();
+  const customForTier = faceProfile?.generatedTierImages?.[tier.tierNumber];
+  if (customForTier) {
+    return customForTier;
+  }
+  return tier.fallbackImage;
 }
 
 export function getConfiguredGeminiApiKey(): string {
@@ -422,6 +442,8 @@ export async function generateAnimeExplorerCharacter(params: {
               [tier.tierNumber]: generatedDataUrl,
             },
             generationMode: 'gemini-ai',
+            sourceFaceBase64: params.base64Data,
+            sourceFaceMimeType: params.mimeType,
           };
           saveFaceProfile(updatedProfile);
 
@@ -452,6 +474,8 @@ export async function generateAnimeExplorerCharacter(params: {
       [tier.tierNumber]: fallbackAvatarUrl,
     },
     generationMode: 'anime-tier-preset',
+    sourceFaceBase64: params.base64Data,
+    sourceFaceMimeType: params.mimeType,
   };
   saveFaceProfile(updatedProfile);
 
@@ -768,17 +792,18 @@ export function acquireAndEquipLevelGear(
 
   const highestEquippedLevel = Math.max(...nextEquipped, 1);
   const appliedTier = getExplorerOutfitTier(highestEquippedLevel);
+  const resolvedAvatar = resolveBestAvatarForTier(appliedTier);
 
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(
       'runquest-selected-outfit-tier',
       String(appliedTier.tierNumber)
     );
-    window.localStorage.setItem('runquest-selected-avatar', appliedTier.fallbackImage);
+    window.localStorage.setItem('runquest-selected-avatar', resolvedAvatar);
     window.dispatchEvent(
       new CustomEvent('runquest-avatar-updated', {
         detail: {
-          avatarUrl: appliedTier.fallbackImage,
+          avatarUrl: resolvedAvatar,
           outfitTier: appliedTier.tierNumber,
         },
       })
@@ -827,17 +852,18 @@ export function toggleEquipLevelGear(
 
   const highestEquippedLevel = Math.max(...nextState.equippedLevels, 1);
   const appliedTier = getExplorerOutfitTier(highestEquippedLevel);
+  const resolvedAvatar = resolveBestAvatarForTier(appliedTier);
 
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(
       'runquest-selected-outfit-tier',
       String(appliedTier.tierNumber)
     );
-    window.localStorage.setItem('runquest-selected-avatar', appliedTier.fallbackImage);
+    window.localStorage.setItem('runquest-selected-avatar', resolvedAvatar);
     window.dispatchEvent(
       new CustomEvent('runquest-avatar-updated', {
         detail: {
-          avatarUrl: appliedTier.fallbackImage,
+          avatarUrl: resolvedAvatar,
           outfitTier: appliedTier.tierNumber,
         },
       })
@@ -848,6 +874,104 @@ export function toggleEquipLevelGear(
     state: nextState,
     appliedTier,
     isEquipped: !currentlyEquipped,
+  };
+}
+
+export interface LevelUpEvolutionResult {
+  evolved: boolean;
+  tierChanged: boolean;
+  previousTier: ExplorerOutfitTier;
+  nextTier: ExplorerOutfitTier;
+  newlyUnlockedSteps: LevelEquipmentStep[];
+  avatarUrl: string;
+  aiGenerated: boolean;
+}
+
+/**
+ * 러닝 완주 또는 스마트워치 동기화로 레벨업이 발생했을 때:
+ * 1) 도달한 레벨의 장비를 자동 해금·장착하고 골드 보상을 적립하며,
+ * 2) 의상 티어가 상승한 경우 캐릭터 외형(커스텀 AI 얼굴 또는 공식 티어 일러스트)을 자동 진화시킵니다.
+ */
+export async function evolveCharacterOnLevelUp(params: {
+  previousLevel: number;
+  nextLevel: number;
+  goldEarned?: number;
+}): Promise<LevelUpEvolutionResult> {
+  const prevLv = Math.max(1, params.previousLevel);
+  const nextLv = Math.max(prevLv, params.nextLevel);
+  const previousTier = getExplorerOutfitTier(prevLv);
+  const nextTier = getExplorerOutfitTier(nextLv);
+  const tierChanged = nextTier.tierNumber > previousTier.tierNumber;
+
+  const state = getModularGearState(nextLv);
+  const newlyUnlockedSteps = LEVEL_EQUIPMENT_PROGRESSION.filter(
+    (step) => step.level <= nextLv && !state.ownedLevels.includes(step.level)
+  );
+
+  const nextOwned = Array.from(
+    new Set([...state.ownedLevels, ...newlyUnlockedSteps.map((s) => s.level)])
+  ).sort((a, b) => a - b);
+  const nextEquipped = Array.from(
+    new Set([...state.equippedLevels, ...newlyUnlockedSteps.map((s) => s.level)])
+  ).sort((a, b) => a - b);
+
+  const updatedState: ModularGearState = {
+    goldBalance: state.goldBalance + Math.max(0, Math.round(params.goldEarned ?? 0)),
+    ownedLevels: nextOwned,
+    equippedLevels: nextEquipped,
+  };
+  saveModularGearState(updatedState);
+
+  let avatarUrl = resolveBestAvatarForTier(nextTier);
+  let aiGenerated = false;
+
+  const faceProfile = getSavedFaceProfile();
+  if (
+    tierChanged &&
+    faceProfile?.hasCustomPhoto &&
+    faceProfile.sourceFaceBase64 &&
+    !faceProfile.generatedTierImages?.[nextTier.tierNumber] &&
+    getConfiguredGeminiApiKey()
+  ) {
+    try {
+      const generated = await generateAnimeExplorerCharacter({
+        base64Data: faceProfile.sourceFaceBase64,
+        mimeType: faceProfile.sourceFaceMimeType || 'image/jpeg',
+        fileName: faceProfile.sourceFileName,
+        level: nextLv,
+        traitNotes: faceProfile.detectedTraitsSummary,
+      });
+      avatarUrl = generated.avatarUrl;
+      aiGenerated = generated.mode === 'gemini-ai';
+    } catch {
+      avatarUrl = resolveBestAvatarForTier(nextTier);
+    }
+  }
+
+  if ((tierChanged || newlyUnlockedSteps.length > 0) && typeof window !== 'undefined') {
+    window.localStorage.setItem(
+      'runquest-selected-outfit-tier',
+      String(nextTier.tierNumber)
+    );
+    window.localStorage.setItem('runquest-selected-avatar', avatarUrl);
+    window.dispatchEvent(
+      new CustomEvent('runquest-avatar-updated', {
+        detail: {
+          avatarUrl,
+          outfitTier: nextTier.tierNumber,
+        },
+      })
+    );
+  }
+
+  return {
+    evolved: tierChanged || newlyUnlockedSteps.length > 0,
+    tierChanged,
+    previousTier,
+    nextTier,
+    newlyUnlockedSteps,
+    avatarUrl,
+    aiGenerated,
   };
 }
 

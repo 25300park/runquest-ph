@@ -4,6 +4,7 @@ import type { Course } from '../types/course';
 import type { CompletedActivitySummary } from '../types/activity';
 import { completeActivityProgress } from '../utils/gameProgress';
 import { recordExplorationDistance, saveExploredBreadcrumbs } from '../utils/fogOfWar';
+import { evolveCharacterOnLevelUp } from './aiCharacterService';
 
 export type WearableProvider = 'strava' | 'garmin' | 'apple_health' | 'samsung_health';
 
@@ -223,7 +224,12 @@ export async function saveSyncedWearableActivity(activity: SyncedWearableActivit
     durationSeconds: activity.durationSeconds
   };
 
-  completeActivityProgress(freeCourse, summary);
+  const progressUpdate = completeActivityProgress(freeCourse, summary);
+  void evolveCharacterOnLevelUp({
+    previousLevel: progressUpdate.previousLevel,
+    nextLevel: progressUpdate.currentLevel,
+    goldEarned: Math.max(30, Math.round(progressUpdate.reward.totalXp * 0.35)),
+  });
 
   // 2. Fog of War 지도 개척
   if (activity.routeCoordinates.length > 0) {

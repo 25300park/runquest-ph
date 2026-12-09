@@ -22,7 +22,11 @@ import {
   type ProgressUpdate
 } from '../utils/gameProgress';
 import { difficultyXpValues } from '../utils/characterRpg';
-import { LEVEL_EQUIPMENT_PROGRESSION } from '../services/aiCharacterService';
+import {
+  evolveCharacterOnLevelUp,
+  LEVEL_EQUIPMENT_PROGRESSION,
+  type LevelUpEvolutionResult
+} from '../services/aiCharacterService';
 import { calculateLevelFromXp, getCurrentLevelBaseXp, getNextLevelXp } from '../utils/xp';
 import { playLevelUpFanfare, playLootBoxOpenSfx } from '../utils/gameAudio';
 
@@ -77,6 +81,7 @@ export default function QuestCompletedPage() {
   const loopCount = summary?.loopCount ?? 1;
   const processedRef = useRef(false);
   const [characterRewardStatus, setCharacterRewardStatus] = useState('');
+  const [outfitEvolution, setOutfitEvolution] = useState<LevelUpEvolutionResult | null>(null);
   const [progressUpdate, setProgressUpdate] = useState<ProgressUpdate>(() => {
     const progress = getGameProgress();
     const reward = calculateActivityReward(course, distanceKm, progress.completedActivities);
@@ -97,8 +102,19 @@ export default function QuestCompletedPage() {
     }
 
     processedRef.current = true;
-    setProgressUpdate(completeActivityProgress(course, summary));
+    const nextProgress = completeActivityProgress(course, summary);
+    setProgressUpdate(nextProgress);
     degradeEquipmentOnRun(summary.distanceKm);
+    const earnedGold = Math.max(50, Math.round(nextProgress.reward.totalXp * 0.4));
+    void evolveCharacterOnLevelUp({
+      previousLevel: nextProgress.previousLevel,
+      nextLevel: nextProgress.currentLevel,
+      goldEarned: earnedGold
+    }).then((evolution) => {
+      if (evolution.evolved) {
+        setOutfitEvolution(evolution);
+      }
+    });
     applyRunReward({
       distanceKm: summary.distanceKm,
       difficultyMultiplier: difficultyXpValues[summary.difficulty ?? course.difficulty] ?? 1,
@@ -408,6 +424,32 @@ export default function QuestCompletedPage() {
             <span className="text-base font-black">
               Lv.{progressUpdate.previousLevel} → Lv.{progressUpdate.currentLevel}
             </span>
+          </div>
+        )}
+
+        {outfitEvolution && outfitEvolution.evolved && (
+          <div className="animate-rq-squash-pop rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-emerald-50 p-3.5 flex items-center gap-3 shadow-sm">
+            <img
+              src={outfitEvolution.avatarUrl}
+              alt={outfitEvolution.nextTier.titleKo}
+              className="w-14 h-14 rounded-xl object-cover border border-indigo-200 bg-white shrink-0"
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-[11px] font-black text-indigo-700 uppercase tracking-wide">
+                {outfitEvolution.tierChanged
+                  ? `✨ 의상 티어 진화! Tier ${outfitEvolution.previousTier.tierNumber} → Tier ${outfitEvolution.nextTier.tierNumber}`
+                  : '🎒 신규 레벨 장비 자동 장착'}
+              </p>
+              <p className="text-xs font-black text-slate-900 truncate">
+                {outfitEvolution.nextTier.outfitName}
+                {outfitEvolution.aiGenerated ? ' (AI 본인 얼굴 합성 완료)' : ''}
+              </p>
+              {outfitEvolution.newlyUnlockedSteps.length > 0 && (
+                <p className="text-[11px] font-bold text-emerald-700 truncate">
+                  해금: {outfitEvolution.newlyUnlockedSteps.map((s) => `${s.slotIcon} ${s.itemName}`).join(', ')}
+                </p>
+              )}
+            </div>
           </div>
         )}
 
