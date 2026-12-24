@@ -21,7 +21,7 @@ import {
 import { recordExplorationDistance, saveExploredBreadcrumbs } from '../utils/fogOfWar';
 import { voiceCompanion, type VoiceMessage } from '../services/voiceCompanionService';
 import { GpsKalmanFilter, snapPointToRoute, isGpsOutlier } from '../utils/gpsSmoothing';
-import { snapToRoad } from '../services/mapMatchingService';
+import { routeAlongStreets, snapToRoad } from '../services/mapMatchingService';
 import { saveActivityRecord } from '../services/activityHistoryService';
 import {
   startSilentAudioKeepAlive,
@@ -203,9 +203,15 @@ export default function ActivityTrackingPage() {
   const [gpsStatus, setGpsStatus] = useState('GPS ready');
   const isStartingRef = useRef(false);
 
-  // 🛰️ 칼만 필터 및 도로 스냅 보정 Ref
-  const kalmanFilterRef = useRef(new GpsKalmanFilter(2.5));
+  // 🛰️ 칼만 필터 및 실시간 도로 스냅 보정 Ref
+  const kalmanFilterRef = useRef(new GpsKalmanFilter(3.2));
   const lastRecordedPointRef = useRef<{ coord: LatLngTuple; timeMs: number } | null>(null);
+  const rawTrailRef = useRef<LatLngTuple[]>([]);
+  const lastLiveSnapRef = useRef<{ count: number; timeMs: number; inFlight: boolean }>({
+    count: 0,
+    timeMs: 0,
+    inFlight: false
+  });
 
   // Phase 4: 주변 라이브 러너 및 High-Five 이벤트
   const [nearbyRunners, setNearbyRunners] = useState<LiveNearbyRunner[]>([]);
@@ -348,21 +354,26 @@ export default function ActivityTrackingPage() {
     : { baseXp: 0, difficultyBonusXp: 0, consistencyBonusXp: 0, totalXp: 0 };
   const xpEarned = rewardPreview.totalXp;
 
-  // 코스 계획선이 건물을 가로지르지 않도록 OSRM 도로망에 자동 맞춤
+  // 코스 계획선이 건물을 가로지르지 않도록 OSRM 보행자/러닝 도로망에 자동 맞춤
   const [enrichedRouteCoordinates, setEnrichedRouteCoordinates] = useState<LatLngTuple[]>([]);
+  const activeRouteCoordinatesRef = useRef<LatLngTuple[]>([]);
+  const isCourseRoadMatchedRef = useRef(false);
 
   useEffect(() => {
     if (!course || course.routeCoordinates.length < 2) {
       setEnrichedRouteCoordinates([]);
+      isCourseRoadMatchedRef.current = false;
       return;
     }
 
     setEnrichedRouteCoordinates(course.routeCoordinates);
+    isCourseRoadMatchedRef.current = false;
 
     let isMounted = true;
-    void snapToRoad(course.routeCoordinates).then((res) => {
+    void routeAlongStreets(course.routeCoordinates).then((res) => {
       if (isMounted && res.matchedPoints && res.matchedPoints.length >= 2) {
         setEnrichedRouteCoordinates(res.matchedPoints);
+        isCourseRoadMatchedRef.current = Boolean(res.usedRoadNetwork);
       }
     });
 
@@ -372,8 +383,12 @@ export default function ActivityTrackingPage() {
   }, [course]);
 
   const activeRouteCoordinates = useMemo(() => {
-    if (enrichedRouteCoordinates.length >= 2) return enrichedRouteCoordinates;
-    return course?.routeCoordinates ?? [];
+    const resolved =
+      enrichedRouteCoordinates.length >= 2
+        ? enrichedRouteCoordinates
+        : course?.routeCoordinates ?? [];
+    activeRouteCoordinatesRef.current = resolved;
+    return resolved;
   }, [course, enrichedRouteCoordinates]);
 
   const routeMatch = calculateRouteProgress(currentPosition, activeRouteCoordinates);
@@ -474,7 +489,7 @@ export default function ActivityTrackingPage() {
     }
   }, [activityState, distanceKm, elapsedSeconds]);
 
-  // 하이브리드 GPS 추적 (10m 거리 / 10초 보완 / 3m Jittering 방지)
+  // 하이브리드 GPS 추적 (4m 거리 / 3초 보완 / 실시간 OSRM 도로망 스냅)
   useEffect(() => {
     if (!course || activityState !== 'running' || !gpsSessionId) {
       return undefined;
@@ -483,8 +498,8 @@ export default function ActivityTrackingPage() {
     setGpsStatus('Searching GPS signals...');
     return watchBrowserGpsSession({
       sessionId: gpsSessionId,
-      minDistanceMeters: 10, // 10m 이상 이동 시 (코너링/러닝 대응)
-      fallbackTimeIntervalMs: 10_000, // 10초 경과 보완
+      minDistanceMeters: 4, // 4m 이상 이동 시 (코너링 건물 가로지름 방지)
+      fallbackTimeIntervalMs: 3_000, // 3초 경과 보완
       onRawPoint: (rawPoint) => {
         const accuracy = rawPoint.accuracy ?? 5;
         const nowMs = Date.now();
@@ -501,26 +516,65 @@ export default function ActivityTrackingPage() {
         // 2. 칼만 필터 스무딩 적용
         const filteredCoord = kalmanFilterRef.current.filter(rawPoint.lat, rawPoint.lng, accuracy, nowMs);
 
-        // 3. 코스 도로 중심선 자석 스냅 (Snap to Road, 반경 45m 강력 밀착)
-        const snapResult = snapPointToRoute(filteredCoord, activeRouteCoordinates, 45);
-        const finalCoord = snapResult.snappedPosition;
+        // 3. 도로망 기반 계획 코스가 있을 때만 보도 폭(16m) 이내로 미세 보정 (45m 건물 강제 끌어당김 방지)
+        let finalCoord = filteredCoord;
+        if (isCourseRoadMatchedRef.current && activeRouteCoordinatesRef.current.length >= 2) {
+          const snapResult = snapPointToRoute(filteredCoord, activeRouteCoordinatesRef.current, 16);
+          finalCoord = snapResult.snappedPosition;
+        }
 
         lastRecordedPointRef.current = { coord: finalCoord, timeMs: nowMs };
         setCurrentPosition(finalCoord);
 
-        setTrackedPath((prev) => {
-          if (prev.length === 0) return [finalCoord];
-          const last = prev[prev.length - 1];
-          const distMeters =
-            Math.sqrt(
+        const prevRaw = rawTrailRef.current;
+        const lastRaw = prevRaw[prevRaw.length - 1];
+        const movedMeters = lastRaw
+          ? Math.sqrt(
+              Math.pow((finalCoord[0] - lastRaw[0]) * 111000, 2) +
+                Math.pow((finalCoord[1] - lastRaw[1]) * 111000, 2)
+            )
+          : Infinity;
+
+        if (movedMeters >= 3.0) {
+          const nextRaw = [...prevRaw, finalCoord];
+          rawTrailRef.current = nextRaw;
+
+          setTrackedPath((prev) => {
+            if (prev.length === 0) return [finalCoord];
+            const last = prev[prev.length - 1];
+            const distMeters = Math.sqrt(
               Math.pow((finalCoord[0] - last[0]) * 111000, 2) +
-              Math.pow((finalCoord[1] - last[1]) * 111000, 2)
+                Math.pow((finalCoord[1] - last[1]) * 111000, 2)
             );
-          if (distMeters >= 2.5) {
-            return [...prev, finalCoord];
+            return distMeters >= 2.5 ? [...prev, finalCoord] : prev;
+          });
+
+          // 4. 실시간 OSRM 도로망 매칭: 4개 이상 누적 & 10초마다 실제 보도/도로 위로 궤적 정렬
+          const shouldLiveSnap =
+            !lastLiveSnapRef.current.inFlight &&
+            nextRaw.length >= 4 &&
+            (nextRaw.length - lastLiveSnapRef.current.count >= 4 ||
+              nowMs - lastLiveSnapRef.current.timeMs >= 10_000);
+
+          if (shouldLiveSnap) {
+            lastLiveSnapRef.current = {
+              count: nextRaw.length,
+              timeMs: nowMs,
+              inFlight: true
+            };
+            const snapshot = [...nextRaw];
+            void snapToRoad(snapshot)
+              .then((res) => {
+                if (res.usedRoadNetwork && res.matchedPoints.length >= 2) {
+                  setTrackedPath(res.matchedPoints);
+                  setCurrentPosition(res.matchedPoints[res.matchedPoints.length - 1]);
+                }
+              })
+              .finally(() => {
+                lastLiveSnapRef.current.inFlight = false;
+              });
           }
-          return prev;
-        });
+        }
       },
       onPoint: (point, session) => {
         // 누적 거리 및 페이스 갱신
@@ -547,6 +601,10 @@ export default function ActivityTrackingPage() {
     }
 
     isStartingRef.current = true;
+    rawTrailRef.current = [];
+    lastRecordedPointRef.current = null;
+    lastLiveSnapRef.current = { count: 0, timeMs: 0, inFlight: false };
+    kalmanFilterRef.current.reset();
     setGpsStatus('🛰️ GPS 위성 연결 및 위치 탐색 중...');
     startTimeMsRef.current = Date.now();
     pausedDurationMsRef.current = 0;

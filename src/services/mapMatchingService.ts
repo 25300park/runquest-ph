@@ -10,6 +10,86 @@ export interface MapMatchingResult {
   originalCount: number;
   matchedCount: number;
   confidence?: number;
+  usedRoadNetwork?: boolean;
+}
+
+function deduplicateCoords(coords: LatLngTuple[]): LatLngTuple[] {
+  if (coords.length < 2) return coords;
+  const deduplicated: LatLngTuple[] = [coords[0]];
+  for (let i = 1; i < coords.length; i++) {
+    const prev = deduplicated[deduplicated.length - 1];
+    const curr = coords[i];
+    if (Math.abs(prev[0] - curr[0]) > 0.00001 || Math.abs(prev[1] - curr[1]) > 0.00001) {
+      deduplicated.push(curr);
+    }
+  }
+  return deduplicated;
+}
+
+function sampleWaypoints(points: LatLngTuple[], maxPoints = 50): LatLngTuple[] {
+  if (points.length <= maxPoints) return points;
+  const sampled: LatLngTuple[] = [points[0]];
+  const step = (points.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i++) {
+    sampled.push(points[Math.round(i * step)]);
+  }
+  sampled.push(points[points.length - 1]);
+  return sampled;
+}
+
+/**
+ * 경유지(Waypoint) 배열을 OpenStreetMap OSRM Foot Route API를 통해
+ * 건물을 가로지르지 않고 실제 보도/도로망을 따라가는 경로로 변환합니다.
+ */
+export async function routeAlongStreets(waypoints: LatLngTuple[]): Promise<MapMatchingResult> {
+  if (waypoints.length < 2) {
+    return {
+      matchedPoints: waypoints,
+      originalCount: waypoints.length,
+      matchedCount: waypoints.length,
+      confidence: 1.0,
+      usedRoadNetwork: false
+    };
+  }
+
+  const queryPoints = sampleWaypoints(waypoints, 25);
+  try {
+    const coordinatesQuery = queryPoints
+      .map(([lat, lng]) => `${lng.toFixed(6)},${lat.toFixed(6)}`)
+      .join(';');
+
+    const response = await fetch(
+      `https://router.project-osrm.org/route/v1/foot/${coordinatesQuery}?geometries=geojson&overview=full&steps=false`,
+      { signal: AbortSignal.timeout(7000) }
+    );
+
+    if (response.ok) {
+      const data = await response.json();
+      const coords = data?.routes?.[0]?.geometry?.coordinates;
+      if (data.code === 'Ok' && Array.isArray(coords) && coords.length >= 2) {
+        const mapped = deduplicateCoords(coords.map(([lng, lat]: [number, number]) => [lat, lng]));
+        if (mapped.length >= 2) {
+          return {
+            matchedPoints: mapped,
+            originalCount: waypoints.length,
+            matchedCount: mapped.length,
+            confidence: 0.96,
+            usedRoadNetwork: true
+          };
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('⚠️ [MapMatching] OSRM Route API 호출 실패:', error);
+  }
+
+  return {
+    matchedPoints: waypoints,
+    originalCount: waypoints.length,
+    matchedCount: waypoints.length,
+    confidence: 0.5,
+    usedRoadNetwork: false
+  };
 }
 
 /**
@@ -30,28 +110,18 @@ export async function snapToRoad(
   }
 
   // OSRM GET 요청 URL 길이 및 좌표 수 제한 (공용 OSRM은 100개 제한)
-  // 60개를 초과하는 경우 시작점, 끝점을 보존하며 균등 샘플링
-  const sampleTarget = 60;
-  let queryPoints = points;
-  if (points.length > sampleTarget) {
-    queryPoints = [points[0]];
-    const step = (points.length - 1) / (sampleTarget - 1);
-    for (let i = 1; i < sampleTarget - 1; i++) {
-      const idx = Math.round(i * step);
-      queryPoints.push(points[idx]);
-    }
-    queryPoints.push(points[points.length - 1]);
-  }
+  const queryPoints = sampleWaypoints(points, 55);
 
   try {
     // 1. OSRM API 형식에 맞게 lng,lat;lng,lat 문자열 생성 (OSRM은 경도,위도 순서)
     const coordinatesQuery = queryPoints
       .map(([lat, lng]) => `${lng.toFixed(6)},${lat.toFixed(6)}`)
       .join(';');
+    const radiusesQuery = queryPoints.map(() => '25').join(';');
 
-    // 2. OpenStreetMap OSRM 매칭 API 호출 (도보/러닝 최적화 또는 도로 라우팅)
+    // 2. OpenStreetMap OSRM 매칭 API 호출 (25m 허용 반경 + tidy로 어반 캐니언 난반사 도로 스냅)
     const response = await fetch(
-      `https://router.project-osrm.org/match/v1/foot/${coordinatesQuery}?geometries=geojson&overview=full&steps=false`,
+      `https://router.project-osrm.org/match/v1/foot/${coordinatesQuery}?geometries=geojson&overview=full&steps=false&gaps=ignore&tidy=true&radiuses=${radiusesQuery}`,
       { signal: AbortSignal.timeout(7000) }
     );
 
@@ -72,36 +142,28 @@ export async function snapToRoad(
         }
       }
 
-      if (matchedPoints.length >= 2) {
-        // 인접한 중복 좌표 제거
-        const deduplicated: LatLngTuple[] = [matchedPoints[0]];
-        for (let i = 1; i < matchedPoints.length; i++) {
-          const prev = deduplicated[deduplicated.length - 1];
-          const curr = matchedPoints[i];
-          if (Math.abs(prev[0] - curr[0]) > 0.00001 || Math.abs(prev[1] - curr[1]) > 0.00001) {
-            deduplicated.push(curr);
-          }
-        }
-
-        console.log('✅ [MapMatching] OSRM 도로망 매칭 성공:', {
-          original: points.length,
-          matched: deduplicated.length,
-          confidence: data.matchings[0].confidence
-        });
-
+      const deduplicated = deduplicateCoords(matchedPoints);
+      if (deduplicated.length >= 2) {
         return {
           matchedPoints: deduplicated,
           originalCount: points.length,
           matchedCount: deduplicated.length,
-          confidence: data.matchings[0].confidence ?? 0.95
+          confidence: data.matchings[0].confidence ?? 0.95,
+          usedRoadNetwork: true
         };
       }
     }
   } catch (error) {
-    console.warn('⚠️ [MapMatching] OSRM 호출 실패 또는 Fallback 동작:', error);
+    console.warn('⚠️ [MapMatching] OSRM Match 실패, Route API로 전환 시도:', error);
   }
 
-  // Fallback: 네트워크 오류 시 이동평균 기반 지터링 스무딩(Smoothing) 적용
+  // 3. 성긴 경유지(계획 코스 등)에서 Match 실패 시, 실제 보도/도로망 Route API로 건물 우회 경로 생성
+  const routeFallback = await routeAlongStreets(queryPoints);
+  if (routeFallback.usedRoadNetwork) {
+    return routeFallback;
+  }
+
+  // 4. 오프라인 Fallback: 이동평균 기반 지터링 스무딩(Smoothing) 적용
   const smoothedPoints: LatLngTuple[] = [];
   for (let i = 0; i < points.length; i++) {
     if (i === 0 || i === points.length - 1) {
@@ -121,6 +183,7 @@ export async function snapToRoad(
     matchedPoints: smoothedPoints,
     originalCount: points.length,
     matchedCount: smoothedPoints.length,
-    confidence: 0.85
+    confidence: 0.75,
+    usedRoadNetwork: false
   };
 }
