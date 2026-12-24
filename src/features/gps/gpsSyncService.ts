@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { Geolocation, type Position as CapPosition } from '@capacitor/geolocation';
 import { requireSupabaseClient } from '../../lib/supabase';
 import type { Database } from '../../types/database';
 import type { LatLngTuple } from '../../types/area';
@@ -27,7 +29,7 @@ export type WatchGpsSessionInput = {
   onError?: (error: GeolocationPositionError | Error) => void;
 };
 
-function positionToPoint(position: GeolocationPosition): NormalizedGpsPoint {
+function positionToPoint(position: GeolocationPosition | CapPosition): NormalizedGpsPoint {
   return {
     lat: position.coords.latitude,
     lng: position.coords.longitude,
@@ -318,58 +320,101 @@ export function watchBrowserGpsSession(input: WatchGpsSessionInput) {
   let lastSavedPoint: LatLngTuple | null = null;
   let isPushing = false;
 
-  const watchId = navigator.geolocation.watchPosition(
-    async (position) => {
-      const normalizedPoint = positionToPoint(position);
-      const currentTuple: LatLngTuple = [normalizedPoint.lat, normalizedPoint.lng];
-      const currentTime = new Date(normalizedPoint.recordedAt).getTime();
+  async function processIncomingPosition(position: GeolocationPosition | CapPosition) {
+    const normalizedPoint = positionToPoint(position);
+    const currentTuple: LatLngTuple = [normalizedPoint.lat, normalizedPoint.lng];
+    const currentTime = new Date(normalizedPoint.recordedAt).getTime();
 
-      // 지도 위 마커 실시간 부드러운 이동용 콜백
-      input.onRawPoint?.(normalizedPoint);
+    // 지도 위 마커 실시간 부드러운 이동용 콜백
+    input.onRawPoint?.(normalizedPoint);
 
-      let shouldRecord = false;
+    let shouldRecord = false;
 
-      if (!lastSavedPoint || lastSavedTimestamp === 0) {
-        // 첫 번째 GPS 좌표는 즉시 기록
-        shouldRecord = true;
-      } else {
-        const distanceMovedKm = calculateHaversineDistanceKm(lastSavedPoint, currentTuple);
-        const timeElapsedMs = currentTime - lastSavedTimestamp;
+    if (!lastSavedPoint || lastSavedTimestamp === 0) {
+      shouldRecord = true;
+    } else {
+      const distanceMovedKm = calculateHaversineDistanceKm(lastSavedPoint, currentTuple);
+      const timeElapsedMs = currentTime - lastSavedTimestamp;
 
-        // 1. Jittering 방지: 3m 미만 이동은 무시
-        if (distanceMovedKm < minJitterKm) {
-          return;
-        }
-
-        // 2. 조건 A: 10m 이상 이동했을 때 즉시 기록 (코너링 & 속도 대응)
-        if (distanceMovedKm >= minDistanceKm) {
-          shouldRecord = true;
-        }
-        // 3. 조건 B: 10초가 경과했고, 3m 이상 이동했을 때 기록 (느린 걸음 보완)
-        else if (timeElapsedMs >= fallbackIntervalMs && distanceMovedKm >= minJitterKm) {
-          shouldRecord = true;
-        }
-      }
-
-      if (!shouldRecord || isPushing) {
+      // 1. Jittering 방지: 3m 미만 이동은 무시
+      if (distanceMovedKm < minJitterKm) {
         return;
       }
 
-      isPushing = true;
-      try {
-        const result = await pushGpsPoint({
-          sessionId: input.sessionId,
-          point: normalizedPoint,
-          raceParticipantId: input.raceParticipantId
-        });
-        lastSavedTimestamp = currentTime;
-        lastSavedPoint = currentTuple;
-        input.onPoint?.(result.point, result.session);
-      } catch (error) {
-        input.onError?.(error instanceof Error ? error : new Error('GPS sync failed.'));
-      } finally {
-        isPushing = false;
+      // 2. 조건 A: 설정 거리 이상 이동했을 때 즉시 기록
+      if (distanceMovedKm >= minDistanceKm) {
+        shouldRecord = true;
       }
+      // 3. 조건 B: 시간 경과 + 3m 이상 이동 시 기록
+      else if (timeElapsedMs >= fallbackIntervalMs && distanceMovedKm >= minJitterKm) {
+        shouldRecord = true;
+      }
+    }
+
+    if (!shouldRecord || isPushing) {
+      return;
+    }
+
+    isPushing = true;
+    try {
+      const result = await pushGpsPoint({
+        sessionId: input.sessionId,
+        point: normalizedPoint,
+        raceParticipantId: input.raceParticipantId
+      });
+      lastSavedTimestamp = currentTime;
+      lastSavedPoint = currentTuple;
+      input.onPoint?.(result.point, result.session);
+    } catch (error) {
+      input.onError?.(error instanceof Error ? error : new Error('GPS sync failed.'));
+    } finally {
+      isPushing = false;
+    }
+  }
+
+  // 네이티브 Capacitor(Android/iOS) 환경에서는 OS 네이티브 Geolocation 플러그인 사용
+  if (Capacitor.isNativePlatform()) {
+    let active = true;
+    let nativeWatchId: string | null = null;
+
+    void Geolocation.requestPermissions()
+      .then(() =>
+        Geolocation.watchPosition(
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 2000 },
+          (position, err) => {
+            if (!active) return;
+            if (err) {
+              input.onError?.(err instanceof Error ? err : new Error(String(err)));
+              return;
+            }
+            if (position) {
+              void processIncomingPosition(position);
+            }
+          }
+        )
+      )
+      .then((id) => {
+        if (!active) {
+          void Geolocation.clearWatch({ id });
+        } else {
+          nativeWatchId = id;
+        }
+      })
+      .catch((error) => {
+        input.onError?.(error instanceof Error ? error : new Error('Native GPS permission failed.'));
+      });
+
+    return () => {
+      active = false;
+      if (nativeWatchId) {
+        void Geolocation.clearWatch({ id: nativeWatchId });
+      }
+    };
+  }
+
+  const watchId = navigator.geolocation.watchPosition(
+    (position) => {
+      void processIncomingPosition(position);
     },
     (error) => input.onError?.(error),
     {

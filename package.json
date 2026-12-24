@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "cap:sync": "npm run build && npx cap sync android",
+    "cap:android": "npx cap open android",
     "push:confirm": "node scripts/git-push-confirm.js",
     "changelog": "node scripts/generate-changelog.js",
     "predeploy": "node scripts/pre-deploy-check.js",
@@ -29,6 +31,9 @@
     "test:report": "playwright show-report"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/geolocation": "^9.0.1",
     "@supabase/supabase-js": "^2.110.0",
     "@vitejs/plugin-react": "^5.0.0",
     "leaflet": "^1.9.4",
@@ -40,6 +45,7 @@
     "vite-plugin-pwa": "^1.0.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@playwright/test": "^1.64.1",
     "@types/geojson": "^7946.0.16",
     "@types/leaflet": "^1.9.17",
