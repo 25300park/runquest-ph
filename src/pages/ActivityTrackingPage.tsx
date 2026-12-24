@@ -221,8 +221,9 @@ export default function ActivityTrackingPage() {
   const [voiceCaption, setVoiceCaption] = useState<VoiceMessage | null>(null);
   const lastSpokenKmRef = useRef(0);
 
-  // RPG 시네마틱 비디오 + 원형 미니맵 모드
+  // RPG 시네마틱 비디오 + 원형 미니맵 모드 + 집중 지도 HUD
   const [viewMode, setViewMode] = useState<'rpg-video' | 'full-map'>('rpg-video');
+  const [cleanMapHud, setCleanMapHud] = useState(true);
   const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null);
   const [crewPingMessage, setCrewPingMessage] = useState<string | null>(null);
   const [runEncounter, setRunEncounter] = useState<{
@@ -819,8 +820,9 @@ export default function ActivityTrackingPage() {
           {/* 유저 실시간 GPS 위치 마커 */}
           <Marker position={currentPosition} icon={userGpsIcon} />
 
-          {/* Phase 4: 주변 라이브 러너 미니 핀 렌더링 */}
+          {/* Phase 4: 주변 라이브 러너 미니 핀 렌더링 (집중 지도 모드에서는 숨김) */}
           {isTracking &&
+            !(viewMode === 'full-map' && cleanMapHud) &&
             nearbyRunners.map((runner) => (
               <Marker
                 key={runner.id}
@@ -879,9 +881,9 @@ export default function ActivityTrackingPage() {
           </div>
         )}
 
-        {/* Phase 4: 주변 실시간 러너 감지 배지 (우측 상단) */}
-        {isTracking && nearbyRunners.length > 0 && (
-          <div className="absolute top-16 right-4 z-20 pointer-events-none">
+        {/* Phase 4: 주변 실시간 러너 감지 배지 (우측 상단, 집중 모드에서는 숨김) */}
+        {isTracking && nearbyRunners.length > 0 && !(viewMode === 'full-map' && cleanMapHud) && (
+          <div className="absolute top-28 right-4 z-20 pointer-events-none">
             <div className="px-3 py-1 rounded-full bg-slate-900/80 backdrop-blur-md border border-slate-700 text-[10px] font-black text-violet-300 shadow-md flex items-center gap-1.5">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -894,11 +896,17 @@ export default function ActivityTrackingPage() {
 
         {/* 맵 가장자리 비네팅 (full-map 모드에서만) */}
         {viewMode === 'full-map' && (
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/80 via-transparent to-slate-950/90" />
+          <div
+            className={`pointer-events-none absolute inset-0 ${
+              cleanMapHud
+                ? 'bg-gradient-to-b from-slate-950/45 via-transparent to-slate-950/75'
+                : 'bg-gradient-to-b from-slate-950/80 via-transparent to-slate-950/90'
+            }`}
+          />
         )}
       </div>
 
-      {/* 우측 상단 미니맵 하단 라벨 / 전체 지도 복귀 버튼 */}
+      {/* 우측 상단 미니맵 하단 라벨 / 전체 지도 컨트롤 버튼 */}
       {viewMode === 'rpg-video' ? (
         <button
           type="button"
@@ -911,16 +919,33 @@ export default function ActivityTrackingPage() {
           🗺️ 지도 확대
         </button>
       ) : (
-        <button
-          type="button"
-          onClick={() => {
-            playTapSfx();
-            setViewMode('rpg-video');
-          }}
-          className="absolute top-16 right-4 z-30 px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-xs font-black text-white shadow-xl cursor-pointer"
-        >
-          🎬 RPG 영상 모드
-        </button>
+        <div className="absolute top-16 right-4 z-30 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              playTapSfx();
+              setCleanMapHud((prev) => !prev);
+            }}
+            className={`px-2.5 py-1.5 rounded-full border text-[11px] font-black shadow-lg cursor-pointer transition-all ${
+              cleanMapHud
+                ? 'bg-slate-950/80 border-amber-300/60 text-amber-200'
+                : 'bg-slate-950/70 border-white/25 text-white/80'
+            }`}
+            title="달리는 중 가상 러너 핀 및 배너 숨기기/표시"
+          >
+            {cleanMapHud ? '🎯 집중 HUD' : '👥 주변 핀'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playTapSfx();
+              setViewMode('rpg-video');
+            }}
+            className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-[11px] font-black text-white shadow-xl cursor-pointer"
+          >
+            🎬 영상
+          </button>
+        </div>
       )}
 
       {/* 우측 크루원 초상화 스택 (rpg-video 모드에서 우측 배치, 터치 시 하이파이브) */}
@@ -1013,35 +1038,37 @@ export default function ActivityTrackingPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="min-w-0 rounded-2xl bg-slate-950/70 backdrop-blur-md border border-white/15 px-3 py-1.5">
-              <p className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider truncate">
-                {course.areaName} • {nextCheckpoint?.name ?? 'Finish'}
-              </p>
-              <h1 className="text-sm font-black text-white truncate">
-                {course.name} ({course.distanceKm.toFixed(1)} km · {loopCount}x)
-              </h1>
-            </div>
-
-            {activityState === 'idle' && (
-              <div className="flex items-center gap-1 bg-slate-950/70 backdrop-blur-md p-1 rounded-full border border-white/15 shrink-0">
-                {[1, 2, 3].map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    onClick={() => setLoopCount(count)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black transition-all cursor-pointer ${
-                      loopCount === count
-                        ? 'bg-white text-slate-950 shadow-sm'
-                        : 'text-white/70 hover:text-white'
-                    }`}
-                  >
-                    {count}x
-                  </button>
-                ))}
+          {!(viewMode === 'full-map' && cleanMapHud && activityState === 'running') && (
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 rounded-2xl bg-slate-950/70 backdrop-blur-md border border-white/15 px-3 py-1.5">
+                <p className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider truncate">
+                  {course.areaName} • {nextCheckpoint?.name ?? 'Finish'}
+                </p>
+                <h1 className="text-sm font-black text-white truncate">
+                  {course.name} ({course.distanceKm.toFixed(1)} km · {loopCount}x)
+                </h1>
               </div>
-            )}
-          </div>
+
+              {activityState === 'idle' && (
+                <div className="flex items-center gap-1 bg-slate-950/70 backdrop-blur-md p-1 rounded-full border border-white/15 shrink-0">
+                  {[1, 2, 3].map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => setLoopCount(count)}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black transition-all cursor-pointer ${
+                        loopCount === count
+                          ? 'bg-white text-slate-950 shadow-sm'
+                          : 'text-white/70 hover:text-white'
+                      }`}
+                    >
+                      {count}x
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </header>
 

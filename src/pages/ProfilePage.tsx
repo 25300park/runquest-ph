@@ -8,7 +8,7 @@ import {
   getSelectedCharacterClass,
 } from '../utils/gameProgress';
 import { calculateLevelFromXp, getCurrentLevelBaseXp, getNextLevelXp } from '../utils/xp';
-import { getCurrentAdminProfile } from '../admin/adminService';
+import { isCurrentUserAdmin } from '../admin/adminService';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { normalizeAvatarUrl } from '../utils/avatarUtils';
 import TrophyRoomModal from '../components/profile/TrophyRoomModal';
@@ -74,8 +74,8 @@ export default function ProfilePage() {
   );
 
   useEffect(() => {
-    getCurrentAdminProfile()
-      .then((profile) => setIsAdmin(Boolean(profile && profile.role === 'admin')))
+    isCurrentUserAdmin()
+      .then((admin) => setIsAdmin(admin))
       .catch(() => setIsAdmin(false));
 
     function syncAvatarState() {

@@ -32,6 +32,27 @@ export async function signOutAdmin() {
   await supabase.auth.signOut();
 }
 
+export async function isCurrentUserAdmin(): Promise<boolean> {
+  try {
+    const client = requireSupabaseClient();
+    const { data: sessionData } = await client.auth.getSession();
+    const authUser = sessionData.session?.user;
+    if (!authUser) {
+      return false;
+    }
+
+    const { data: profileById } = await client
+      .from('users')
+      .select('role')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    return profileById?.role === 'admin';
+  } catch {
+    return false;
+  }
+}
+
 export async function getCurrentAdminProfile() {
   const client = requireSupabaseClient();
   const { data: sessionData } = await client.auth.getSession();

@@ -8,6 +8,7 @@ import {
   Polyline,
   Popup,
   TileLayer,
+  ZoomControl,
   useMap
 } from 'react-leaflet';
 import type { Area, LatLngTuple } from '../../types/area';
@@ -146,8 +147,10 @@ export default function ExplorationMap({
         center={selectedCourse.startPoint}
         zoom={14}
         scrollWheelZoom={false}
+        zoomControl={false}
         className="h-full min-h-[520px] w-full"
       >
+        <ZoomControl position="bottomright" />
         <FitSelectedRoute course={selectedCourse} />
         <FollowUserLiveLocation userPosition={userPosition} isFollowing={isFollowingUser} />
         
